@@ -1,36 +1,67 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# IONEXT Agent Builder
 
-## Getting Started
+Painel para configurar agentes de IA em etapas visuais. O Claude projeta o agente e o backend monta, valida e implanta o workflow no n8n pela API oficial. A arquitetura dos agentes segue a da **Julia** (antigo Neo).
 
-First, run the development server:
+## Como funciona
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+```
+Interface (Next.js) ──► Backend (rotas /api, Vercel)
+                          ├─ Supabase: agentes, clientes, fontes, builds, logs, pgvector
+                          ├─ Claude: escreve o prompt, as descrições das tools e o follow-up; extrai o catálogo
+                          ├─ Montador: gera só os nós das capacidades marcadas (src/lib/n8n/assemble.ts)
+                          ├─ Validador: estrutura, conexões, tipos de nó e busca por segredos expostos
+                          └─ API do n8n: cria ou atualiza o workflow, ativa e aponta o webhook da Evolution
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+**Workflow gerado (padrão Julia):**
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+1. Webhook da Evolution.
+2. Leitura dos dados da mensagem.
+3. Filtros: mensagem própria, grupo, robô ou resposta automática.
+4. Pausa de atendimento humano, se ativa.
+5. Transcrição de áudio, se ativa.
+6. Buffer no Postgres com pausa de 7 s, checagem de "é a última mensagem?" e agrupamento.
+7. "Digitando…".
+8. AI Agent, com modelo, memória e tools.
+9. Divisão da resposta em mensagens curtas e envio.
+10. Follow-up por agendamento, se ativo.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+**Tools disponíveis:**
 
-## Learn More
+- `Consultar_Site`: lê o site pelo Jina Reader, como na Julia.
+- `Consultar_Catalogo` e `Consultar_Documentos`: fazem RAG neste backend.
+- `Pesquisar_Internet`.
+- `Verificar_Disponibilidade` e `Agendar_Reuniao`: Google Agenda.
+- `Transferir_Para_Humano` e `Avisar_Equipe`.
+- `Enviar_Arquivo`.
 
-To learn more about Next.js, take a look at the following resources:
+**Catálogo PDF:**
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+1. O PDF vai direto do navegador para o Supabase Storage, por URL assinada.
+2. O texto é extraído e o Claude estrutura os produtos (nome, preço, código, categoria, atributos). PDFs escaneados o Claude lê como documento.
+3. Os embeddings são gerados (OpenAI) e guardados no pgvector. A busca é híbrida, por vetor e por texto.
+4. A tool do agente chama `POST /api/tools/knowledge/search` com o cabeçalho `x-agent-token`. Esse token fica só na credencial do n8n, criada pela API. O workflow guarda apenas o id da credencial.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+**Atualizações sem retrabalho:**
 
-## Deploy on Vercel
+- Se só mudar tom, instruções ou modelo, o backend troca apenas o prompt no workflow existente.
+- Se mudarem capacidades ou o canal, o workflow é reconstruído com o mesmo id no n8n, sem duplicar.
+- Se o catálogo for trocado, não é preciso reconstruir nada, porque a busca é feita ao vivo.
+- Cada build guarda o JSON do workflow, o que funciona como versionamento, e o JSON pode ser baixado.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Preparação (uma vez)
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+1. Rode `supabase/migrations/0001_init.sql` no SQL Editor do Supabase.
+2. Rode `n8n/setup.sql` no Postgres usado pelo n8n (o mesmo da Julia).
+3. Crie seu usuário em Supabase → Authentication → Users.
+4. Preencha as variáveis de `.env.example` na Vercel. Os ids de credenciais são os das credenciais que a Julia já usa no n8n.
+5. Se a versão do seu n8n recusar algum nó, ajuste `src/lib/n8n/versions.ts`.
+
+## Desenvolvimento
+
+```bash
+npm install
+cp .env.example .env.local
+npm run dev
+npx vitest run   # testes do montador e do validador de workflows
+```

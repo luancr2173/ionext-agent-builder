@@ -1,0 +1,45 @@
+import "server-only";
+import { CREDENTIALS, type CredentialKey } from "./agent-config";
+
+function opt(name: string) {
+  const v = process.env[name];
+  return v && v.trim() ? v.trim() : undefined;
+}
+
+export function required(name: string): string {
+  const v = opt(name);
+  if (!v) throw new Error(`Variável de ambiente ausente: ${name}`);
+  return v;
+}
+
+export const env = {
+  appUrl: () => (opt("APP_URL") ?? (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "http://localhost:3000")).replace(/\/$/, ""),
+  supabaseUrl: () => required("NEXT_PUBLIC_SUPABASE_URL"),
+  supabaseAnon: () => required("NEXT_PUBLIC_SUPABASE_ANON_KEY"),
+  supabaseService: () => required("SUPABASE_SERVICE_ROLE_KEY"),
+  anthropicKey: () => opt("ANTHROPIC_API_KEY"),
+  anthropicModel: () => opt("ANTHROPIC_MODEL") ?? "claude-sonnet-5-5",
+  openaiKey: () => opt("OPENAI_API_KEY"),
+  embeddingModel: () => opt("OPENAI_EMBEDDING_MODEL") ?? "text-embedding-3-small",
+  n8nUrl: () => opt("N8N_API_URL")?.replace(/\/$/, ""),
+  n8nKey: () => opt("N8N_API_KEY"),
+  n8nErrorWorkflowId: () => opt("N8N_ERROR_WORKFLOW_ID"),
+  evolutionUrl: () => opt("EVOLUTION_API_URL")?.replace(/\/$/, ""),
+  evolutionKey: () => opt("EVOLUTION_API_KEY"),
+  credentialId: (k: CredentialKey) => opt(CREDENTIALS[k].env),
+};
+
+/** Status de tudo que precisa estar conectado, sem expor valores */
+export function integrationStatus() {
+  return {
+    supabase: !!opt("NEXT_PUBLIC_SUPABASE_URL") && !!opt("SUPABASE_SERVICE_ROLE_KEY"),
+    claude: !!env.anthropicKey(),
+    embeddings: !!env.openaiKey(),
+    n8n: !!env.n8nUrl() && !!env.n8nKey(),
+    evolutionWebhookSetup: !!env.evolutionUrl() && !!env.evolutionKey(),
+    evolutionUrl: !!env.evolutionUrl(),
+    credentials: Object.fromEntries(
+      (Object.keys(CREDENTIALS) as CredentialKey[]).map((k) => [k, !!env.credentialId(k)]),
+    ) as Record<CredentialKey, boolean>,
+  };
+}

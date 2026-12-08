@@ -1,0 +1,685 @@
+/**
+ * Monta o workflow n8n do agente a partir da configuração + plano do Claude.
+ *
+ * A arquitetura segue a da Julia (antigo Neo):
+ *   Webhook Evolution → dados da mensagem → filtros (eu mesmo / grupo / robô)
+ *   → [pausa de atendimento humano] → [transcrição de áudio]
+ *   → buffer no Postgres + pausa de 7 s + "é a última mensagem?" + agrupa
+ *   → digitando… → AI Agent (+ modelo, memória, tools) → divide resposta → envia
+ *   → [follow-up por agendamento]
+ *
+ * Só entram os nós das capacidades selecionadas.
+ */
+import { randomUUID } from "node:crypto";
+import type { AgentConfig, CapabilityId, CredentialKey } from "../agent-config";
+import { CREDENTIALS } from "../agent-config";
+import { NODE } from "./versions";
+import type { AgentPlan, ConnectionType, N8nConnections, N8nNode, N8nWorkflow } from "./types";
+
+export type AssembleInput = {
+  config: AgentConfig;
+  agentKey: string;
+  plan: AgentPlan;
+  appUrl: string;
+  evolutionUrl: string;
+  /** ids de credenciais existentes no n8n */
+  credentials: Partial<Record<CredentialKey, string>>;
+  /** credencial criada para a tool de conhecimento (token do agente) */
+  knowledgeCredentialId?: string;
+  sources: { catalog: boolean; documents: boolean };
+  errorWorkflowId?: string;
+};
+
+export const TABLES = {
+  buffer: "ionext_message_buffer",
+  leads: "ionext_leads",
+  memory: "ionext_chat_memory",
+};
+
+class Graph {
+  nodes: N8nNode[] = [];
+  connections: N8nConnections = {};
+  private col = 0;
+
+  add(n: Omit<N8nNode, "id" | "position"> & { position?: [number, number] }, row = 0): N8nNode {
+    if (this.nodes.some((x) => x.name === n.name)) throw new Error(`Nó duplicado: ${n.name}`);
+    const node: N8nNode = { id: randomUUID(), position: n.position ?? [this.col * 240, row * 200], ...n };
+    if (!n.position && row === 0) this.col++;
+    this.nodes.push(node);
+    return node;
+  }
+
+  link(from: N8nNode, to: N8nNode, type: ConnectionType = "main", outputIndex = 0) {
+    const src = (this.connections[from.name] ??= {});
+    const outs = (src[type] ??= []);
+    while (outs.length <= outputIndex) outs.push([]);
+    outs[outputIndex].push({ node: to.name, type, index: 0 });
+  }
+
+  /** encadeia nós pelo main (saída 0) */
+  chain(...nodes: N8nNode[]) {
+    for (let i = 0; i < nodes.length - 1; i++) this.link(nodes[i], nodes[i + 1]);
+  }
+
+  get x() {
+    return this.col * 240;
+  }
+}
+
+function cred(input: AssembleInput, key: CredentialKey) {
+  const id = input.credentials[key];
+  if (!id) throw new Error(`Credencial do n8n não configurada: ${CREDENTIALS[key].label} (${CREDENTIALS[key].env})`);
+  return { id, name: `${CREDENTIALS[key].label}` };
+}
+
+/** n8n interpreta {{ }} como expressão; o texto do Claude não pode abrir expressões */
+function safeText(s: string) {
+  return s.replace(/\{\{/g, "{ {").replace(/\}\}/g, "} }");
+}
+
+function evolutionHttp(
+  input: AssembleInput,
+  name: string,
+  path: string,
+  jsonBody: string,
+  extra: Partial<N8nNode> = {},
+): Omit<N8nNode, "id" | "position"> {
+  return {
+    name,
+    type: NODE.http.type,
+    typeVersion: NODE.http.v,
+    parameters: {
+      method: "POST",
+      url: `${input.evolutionUrl}/${path}/${input.config.channel.evolutionInstance}`,
+      authentication: "genericCredentialType",
+      genericAuthType: "httpHeaderAuth",
+      sendBody: true,
+      specifyBody: "json",
+      jsonBody,
+      options: {},
+    },
+    credentials: { httpHeaderAuth: cred(input, "evolution") },
+    retryOnFail: true,
+    maxTries: 3,
+    waitBetweenTries: 1500,
+    ...extra,
+  };
+}
+
+const MSG = "$('Dados da mensagem').first().json";
+
+export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
+  const { config, agentKey, plan } = input;
+  const caps = new Set(config.capabilities as CapabilityId[]);
+  const has = (c: CapabilityId) => caps.has(c);
+  const g = new Graph();
+  const pg = () => ({ postgres: cred(input, "postgres") });
+  const usesLeads = has("followup") || has("human_handoff");
+
+  if (!config.channel.evolutionInstance) throw new Error("Informe a instância da Evolution API no canal de atendimento.");
+  if (!input.evolutionUrl) throw new Error("EVOLUTION_API_URL não configurada.");
+
+  // 1. Entrada
+  const webhook = g.add({
+    name: "Mensagem recebida (Evolution)",
+    type: NODE.webhook.type,
+    typeVersion: NODE.webhook.v,
+    webhookId: randomUUID(),
+    parameters: { httpMethod: "POST", path: `ionext/${agentKey}`, responseMode: "onReceived", options: {} },
+  });
+
+  const parse = g.add({
+    name: "Dados da mensagem",
+    type: NODE.code.type,
+    typeVersion: NODE.code.v,
+    parameters: {
+      mode: "runOnceForAllItems",
+      jsCode: [
+        "const body = $input.first().json.body ?? {};",
+        "const d = body.data ?? {};",
+        "const key = d.key ?? {};",
+        "const m = d.message ?? {};",
+        "const text = m.conversation ?? m.extendedTextMessage?.text ?? m.imageMessage?.caption ?? m.videoMessage?.caption ?? m.documentMessage?.caption ?? m.buttonsResponseMessage?.selectedDisplayText ?? m.listResponseMessage?.title ?? '';",
+        "const isAudio = !!m.audioMessage;",
+        "const jid = key.remoteJid ?? '';",
+        `const autoReply = ${has("bot_guard") ? "/(mensagem autom[aá]tica|resposta autom[aá]tica|assistente virtual|sou um rob[oô]|hor[aá]rio de atendimento|n[aã]o responda|digite (o )?n[uú]mero|escolha uma op[cç][aã]o)/i.test(text)" : "false"};`,
+        "return [{ json: {",
+        "  event: body.event ?? '',",
+        "  instance: body.instance ?? '',",
+        "  jid,",
+        "  phone: jid.split('@')[0],",
+        "  name: d.pushName ?? '',",
+        "  messageId: key.id ?? '',",
+        "  fromMe: !!key.fromMe,",
+        "  isGroup: jid.endsWith('@g.us') || jid.includes('status@broadcast'),",
+        "  isAudio,",
+        "  text,",
+        "  autoReply,",
+        "  shouldReply: !key.fromMe && !jid.endsWith('@g.us') && !jid.includes('broadcast') && (text.trim() !== '' || isAudio) && !autoReply,",
+        "} }];",
+      ].join("\n"),
+    },
+  });
+
+  const shouldReply = g.add({
+    name: has("bot_guard") ? "Deve responder? (não é bot)" : "Deve responder?",
+    type: NODE.if.type,
+    typeVersion: NODE.if.v,
+    parameters: boolIf("={{ $json.shouldReply }}"),
+  });
+  g.chain(webhook, parse, shouldReply);
+
+  let cursor: N8nNode = shouldReply;
+
+  // 2. Atendimento humano: agente pausado para o contato?
+  if (has("human_handoff")) {
+    const pausedQuery = g.add({
+      name: "Atendimento pausado?",
+      type: NODE.postgres.type,
+      typeVersion: NODE.postgres.v,
+      credentials: pg(),
+      alwaysOutputData: true,
+      parameters: {
+        operation: "executeQuery",
+        query: `select coalesce((select paused_until > now() from ${TABLES.leads} where agent_key = $1 and jid = $2), false) as paused;`,
+        options: { queryReplacement: `={{ ['${agentKey}', ${MSG}.jid] }}` },
+      },
+    });
+    const notPaused = g.add({
+      name: "Agente ativo para o contato?",
+      type: NODE.if.type,
+      typeVersion: NODE.if.v,
+      parameters: boolIf("={{ !$json.paused }}"),
+    });
+    g.chain(cursor, pausedQuery, notPaused);
+    cursor = notPaused;
+  }
+
+  // 3. Áudio → texto
+  let bufferInputs: N8nNode[] = [cursor];
+  if (has("audio_transcription")) {
+    const isAudio = g.add({
+      name: "É áudio?",
+      type: NODE.if.type,
+      typeVersion: NODE.if.v,
+      parameters: boolIf(`={{ ${MSG}.isAudio }}`),
+    });
+    g.link(cursor, isAudio);
+    const download = g.add(
+      evolutionHttp(input, "Baixar áudio (Evolution)", "chat/getBase64FromMediaMessage",
+        `={{ JSON.stringify({ message: { key: { id: ${MSG}.messageId } }, convertToMp4: false }) }}`),
+      1,
+    );
+    const toFile = g.add({
+      name: "Converter áudio",
+      type: NODE.convertToFile.type,
+      typeVersion: NODE.convertToFile.v,
+      parameters: { operation: "toBinary", sourceProperty: "base64", options: { fileName: "audio.ogg", mimeType: "audio/ogg" } },
+    }, 1);
+    const transcribe = g.add({
+      name: "Transcrever áudio",
+      type: NODE.openAi.type,
+      typeVersion: NODE.openAi.v,
+      credentials: { openAiApi: cred(input, "openai") },
+      parameters: { resource: "audio", operation: "transcribe", options: { language: languageCode(config.identity.language) } },
+      retryOnFail: true,
+      maxTries: 2,
+    }, 1);
+    g.link(isAudio, download, "main", 0);
+    g.chain(download, toFile, transcribe);
+    for (const n of [download, toFile, transcribe]) n.position = [g.x + 240 * [download, toFile, transcribe].indexOf(n), 220];
+    bufferInputs = [isAudio, transcribe];
+    cursor = isAudio;
+  }
+
+  // 4. Buffer (pausa de 7 segundos para agrupar mensagens picadas)
+  const messageText = has("audio_transcription")
+    ? `${MSG}.isAudio ? ('[áudio transcrito] ' + ($('Transcrever áudio').isExecuted ? $('Transcrever áudio').first().json.text : '')) : ${MSG}.text`
+    : `${MSG}.text`;
+  const leadUpsert = usesLeads
+    ? ` insert into ${TABLES.leads} (agent_key, jid, name, last_inbound_at, followups) values ($1, $2, $5, now(), 0)
+        on conflict (agent_key, jid) do update set last_inbound_at = now(), followups = 0, name = excluded.name;`
+    : "";
+  const saveBuffer = g.add({
+    name: "Salva mensagem no buffer",
+    type: NODE.postgres.type,
+    typeVersion: NODE.postgres.v,
+    credentials: pg(),
+    parameters: {
+      operation: "executeQuery",
+      query: `insert into ${TABLES.buffer} (agent_key, jid, message_id, content) values ($1, $2, $3, $4);${leadUpsert}`,
+      options: { queryReplacement: `={{ ['${agentKey}', ${MSG}.jid, ${MSG}.messageId, ${messageText}, ${MSG}.name] }}` },
+    },
+  });
+  if (has("audio_transcription")) {
+    g.link(bufferInputs[0], saveBuffer, "main", 1); // não é áudio
+    g.link(bufferInputs[1], saveBuffer); // áudio transcrito
+  } else {
+    g.link(cursor, saveBuffer);
+  }
+
+  const wait = g.add({
+    name: "Pausa de 7 segundos",
+    type: NODE.wait.type,
+    typeVersion: NODE.wait.v,
+    webhookId: randomUUID(),
+    parameters: { amount: 7, unit: "seconds" },
+  });
+  const fetch = g.add({
+    name: "Busca mensagens do usuário",
+    type: NODE.postgres.type,
+    typeVersion: NODE.postgres.v,
+    credentials: pg(),
+    alwaysOutputData: true,
+    parameters: {
+      operation: "executeQuery",
+      query: `select message_id, content from ${TABLES.buffer} where agent_key = $1 and jid = $2 order by created_at asc, id asc;`,
+      options: { queryReplacement: `={{ ['${agentKey}', ${MSG}.jid] }}` },
+    },
+  });
+  const group = g.add({
+    name: "É a última mensagem? Agrupa",
+    type: NODE.code.type,
+    typeVersion: NODE.code.v,
+    parameters: {
+      mode: "runOnceForAllItems",
+      jsCode: [
+        "// Só a execução da última mensagem segue; as anteriores param aqui (padrão da Julia).",
+        "const rows = $input.all().map(i => i.json).filter(r => r.message_id);",
+        `const current = ${MSG}.messageId;`,
+        "if (!rows.length || rows[rows.length - 1].message_id !== current) return [];",
+        "return [{ json: { text: rows.map(r => r.content).filter(Boolean).join('\\n') } }];",
+      ].join("\n"),
+    },
+  });
+  const clear = g.add({
+    name: "Deleta mensagens do buffer",
+    type: NODE.postgres.type,
+    typeVersion: NODE.postgres.v,
+    credentials: pg(),
+    parameters: {
+      operation: "executeQuery",
+      query: `delete from ${TABLES.buffer} where agent_key = $1 and jid = $2;`,
+      options: { queryReplacement: `={{ ['${agentKey}', ${MSG}.jid] }}` },
+    },
+  });
+  const typing = g.add(
+    evolutionHttp(input, "Digitando… (Evolution)", "chat/sendPresence",
+      `={{ JSON.stringify({ number: ${MSG}.phone, presence: 'composing', delay: 3000 }) }}`,
+      { onError: "continueRegularOutput" }),
+  );
+  g.chain(saveBuffer, wait, fetch, group, clear, typing);
+
+  // 5. Agente
+  const systemMessage =
+    "=" +
+    safeText(plan.systemPrompt) +
+    "\n\n## Contexto da conversa\n- Data e hora atuais: {{ $now.setZone('America/Sao_Paulo').toFormat(\"cccc, dd/MM/yyyy HH:mm\") }} (horário de Brasília)\n" +
+    `- Nome do contato no WhatsApp: {{ ${MSG}.name || 'não informado' }}\n` +
+    `- Telefone do contato: {{ ${MSG}.phone }}`;
+
+  const agent = g.add({
+    name: `Agente ${config.identity.agentName}`.slice(0, 60),
+    type: NODE.agent.type,
+    typeVersion: NODE.agent.v,
+    parameters: {
+      promptType: "define",
+      text: "={{ $('É a última mensagem? Agrupa').first().json.text }}",
+      options: { systemMessage, maxIterations: 8 },
+    },
+    onError: "continueErrorOutput",
+  });
+  g.link(typing, agent);
+
+  // Sub-nós (linha de baixo, embaixo do agente)
+  const subY = 260;
+  let subX = agent.position[0] - 240;
+  const sub = (n: Omit<N8nNode, "id" | "position">, type: ConnectionType) => {
+    const node = g.add({ ...n, position: [subX, subY] });
+    subX += 200;
+    g.link(node, agent, type);
+    return node;
+  };
+
+  sub({
+    name: "Modelo OpenAI",
+    type: NODE.openAiChat.type,
+    typeVersion: NODE.openAiChat.v,
+    credentials: { openAiApi: cred(input, "openai") },
+    parameters: {
+      model: { __rl: true, value: config.model.name, mode: "list" },
+      options: { temperature: config.model.temperature },
+    },
+  }, "ai_languageModel");
+
+  if (has("memory")) {
+    sub({
+      name: "Memória da conversa",
+      type: NODE.memoryPostgres.type,
+      typeVersion: NODE.memoryPostgres.v,
+      credentials: pg(),
+      parameters: {
+        sessionIdType: "customKey",
+        sessionKey: `={{ '${agentKey}:' + ${MSG}.jid }}`,
+        tableName: TABLES.memory,
+        contextWindowLength: 20,
+      },
+    }, "ai_memory");
+  }
+
+  const desc = (k: string, fallback: string) => safeText(plan.toolDescriptions[k] || fallback);
+
+  if (has("website_lookup") && config.knowledge.websiteUrl) {
+    const base = config.knowledge.websiteUrl.replace(/\/$/, "") + "/";
+    sub({
+      name: "Consultar_Site",
+      type: NODE.httpTool.type,
+      typeVersion: NODE.httpTool.v,
+      parameters: {
+        toolDescription: desc("Consultar_Site", `Lê o conteúdo atual do site oficial (${base}). Use antes de responder sobre serviços, empresa, contatos e informações institucionais.`),
+        method: "GET",
+        url: `={{ 'https://r.jina.ai/${base}' + String($fromAI('Caminho', 'Caminho da página no site, por exemplo / para a página inicial', 'string')).replace(/^\\/+/, '') }}`,
+        options: {},
+      },
+      retryOnFail: true,
+      maxTries: 2,
+    }, "ai_tool");
+  }
+
+  const knowledgeTool = (name: string, scope: "catalog" | "documents", fallback: string) => {
+    if (!input.knowledgeCredentialId) throw new Error("Credencial da base de conhecimento não foi criada.");
+    sub({
+      name,
+      type: NODE.httpTool.type,
+      typeVersion: NODE.httpTool.v,
+      credentials: { httpHeaderAuth: { id: input.knowledgeCredentialId, name: `IONEXT conhecimento ${agentKey}` } },
+      parameters: {
+        toolDescription: desc(name, fallback),
+        method: "POST",
+        url: `${input.appUrl}/api/tools/knowledge/search`,
+        authentication: "genericCredentialType",
+        genericAuthType: "httpHeaderAuth",
+        sendBody: true,
+        specifyBody: "json",
+        jsonBody: `={{ JSON.stringify({ scope: '${scope}', query: $fromAI('consulta', 'O que o cliente procura, com nome, marca, categoria ou característica do produto', 'string') }) }}`,
+        options: {},
+      },
+      retryOnFail: true,
+      maxTries: 2,
+    }, "ai_tool");
+  };
+  if (has("catalog_lookup") && input.sources.catalog)
+    knowledgeTool("Consultar_Catalogo", "catalog", "Busca produtos no catálogo oficial: nome, descrição, preço, código, categoria e características. Use sempre antes de informar produto ou preço. Nunca invente preços.");
+  if (has("document_lookup") && input.sources.documents)
+    knowledgeTool("Consultar_Documentos", "documents", "Busca informações nos documentos internos do cliente (manuais, políticas, regras). Use para dúvidas sobre políticas, prazos, trocas e procedimentos.");
+
+  if (has("web_search")) {
+    sub({
+      name: "Pesquisar_Internet",
+      type: NODE.httpTool.type,
+      typeVersion: NODE.httpTool.v,
+      credentials: { httpHeaderAuth: cred(input, "jina") },
+      parameters: {
+        toolDescription: desc("Pesquisar_Internet", "Pesquisa na internet. Use só quando a informação não estiver nas fontes da empresa."),
+        method: "GET",
+        url: "={{ 'https://s.jina.ai/' + encodeURIComponent($fromAI('pesquisa', 'Termos da pesquisa', 'string')) }}",
+        authentication: "genericCredentialType",
+        genericAuthType: "httpHeaderAuth",
+        options: {},
+      },
+    }, "ai_tool");
+  }
+
+  if (has("scheduling")) {
+    const calendar = { __rl: true, value: config.scheduling.calendarId || "primary", mode: "id" };
+    const gc = { googleCalendarOAuth2Api: cred(input, "googleCalendar") };
+    sub({
+      name: "Verificar_Disponibilidade",
+      type: NODE.googleCalendarTool.type,
+      typeVersion: NODE.googleCalendarTool.v,
+      credentials: gc,
+      parameters: {
+        descriptionType: "manual",
+        toolDescription: desc("Verificar_Disponibilidade", "Verifica se um intervalo de horário está livre na agenda antes de propor ou confirmar uma reunião."),
+        resource: "calendar",
+        calendar,
+        timeMin: "={{ $fromAI('inicio', 'Início do intervalo em ISO 8601 com fuso -03:00', 'string') }}",
+        timeMax: "={{ $fromAI('fim', 'Fim do intervalo em ISO 8601 com fuso -03:00', 'string') }}",
+        options: {},
+      },
+    }, "ai_tool");
+    sub({
+      name: "Agendar_Reuniao",
+      type: NODE.googleCalendarTool.type,
+      typeVersion: NODE.googleCalendarTool.v,
+      credentials: gc,
+      parameters: {
+        descriptionType: "manual",
+        toolDescription: desc("Agendar_Reuniao", `Cria a reunião na agenda depois que o cliente confirmar dia e horário. Duração padrão: ${config.scheduling.meetingMinutes} minutos.`),
+        calendar,
+        start: "={{ $fromAI('inicio', 'Início da reunião em ISO 8601 com fuso -03:00', 'string') }}",
+        end: "={{ $fromAI('fim', 'Fim da reunião em ISO 8601 com fuso -03:00', 'string') }}",
+        additionalFields: {
+          summary: `={{ $fromAI('titulo', 'Título da reunião', 'string') }}`,
+          description: `={{ $fromAI('descricao', 'Resumo do que o cliente precisa', 'string') + '\\nWhatsApp: ' + ${MSG}.phone }}`,
+        },
+      },
+    }, "ai_tool");
+  }
+
+  if (has("human_handoff")) {
+    sub({
+      name: "Transferir_Para_Humano",
+      type: NODE.postgresTool.type,
+      typeVersion: NODE.postgresTool.v,
+      credentials: pg(),
+      parameters: {
+        descriptionType: "manual",
+        toolDescription: desc("Transferir_Para_Humano", "Pausa o atendimento automático deste contato por 24 h para que uma pessoa da equipe assuma. Use quando o cliente pedir um humano, reclamar ou quando você não puder resolver."),
+        operation: "executeQuery",
+        query: `insert into ${TABLES.leads} (agent_key, jid, paused_until) values ($1, $2, now() + interval '24 hours') on conflict (agent_key, jid) do update set paused_until = now() + interval '24 hours';`,
+        options: { queryReplacement: `={{ ['${agentKey}', ${MSG}.jid] }}` },
+      },
+    }, "ai_tool");
+    if (config.channel.handoffNumber) {
+      sub({
+        name: "Avisar_Equipe",
+        type: NODE.httpTool.type,
+        typeVersion: NODE.httpTool.v,
+        credentials: { httpHeaderAuth: cred(input, "evolution") },
+        parameters: {
+          toolDescription: desc("Avisar_Equipe", "Avisa a equipe no WhatsApp que um contato precisa de atendimento humano. Use logo depois de Transferir_Para_Humano."),
+          method: "POST",
+          url: `${input.evolutionUrl}/message/sendText/${config.channel.evolutionInstance}`,
+          authentication: "genericCredentialType",
+          genericAuthType: "httpHeaderAuth",
+          sendBody: true,
+          specifyBody: "json",
+          jsonBody: `={{ JSON.stringify({ number: '${config.channel.handoffNumber.replace(/\D/g, "")}', text: ${JSON.stringify(safeText(plan.handoffNotice || "Atendimento humano solicitado"))} + '\\nContato: ' + ${MSG}.name + ' (' + ${MSG}.phone + ')\\nResumo: ' + $fromAI('resumo', 'Resumo curto do que o cliente precisa', 'string') }) }}`,
+          options: {},
+        },
+      }, "ai_tool");
+    }
+  }
+
+  if (has("send_media")) {
+    sub({
+      name: "Enviar_Arquivo",
+      type: NODE.httpTool.type,
+      typeVersion: NODE.httpTool.v,
+      credentials: { httpHeaderAuth: cred(input, "evolution") },
+      parameters: {
+        toolDescription: desc("Enviar_Arquivo", "Envia uma imagem ou arquivo (PDF, catálogo, foto de produto) ao cliente pelo WhatsApp, a partir de uma URL pública."),
+        method: "POST",
+        url: `${input.evolutionUrl}/message/sendMedia/${config.channel.evolutionInstance}`,
+        authentication: "genericCredentialType",
+        genericAuthType: "httpHeaderAuth",
+        sendBody: true,
+        specifyBody: "json",
+        jsonBody: `={{ JSON.stringify({ number: ${MSG}.phone, mediatype: $fromAI('tipo', 'image ou document', 'string'), media: $fromAI('url', 'URL pública do arquivo', 'string'), fileName: $fromAI('nome_arquivo', 'Nome do arquivo com extensão', 'string'), caption: $fromAI('legenda', 'Legenda curta', 'string') }) }}`,
+        options: {},
+      },
+    }, "ai_tool");
+  }
+
+  // 6. Resposta: divide em mensagens curtas e envia (como o "output mensagem" da Julia)
+  const split = g.add({
+    name: "Divide resposta",
+    type: NODE.code.type,
+    typeVersion: NODE.code.v,
+    parameters: {
+      mode: "runOnceForAllItems",
+      jsCode: [
+        "const out = String($input.first().json.output ?? '').trim();",
+        "if (!out) return [];",
+        "const parts = out.split(/\\n\\s*\\n/).map(s => s.trim()).filter(Boolean).slice(0, 6);",
+        "return parts.map((text, i) => ({ json: { text, index: i } }));",
+      ].join("\n"),
+    },
+  });
+  const send = g.add(
+    evolutionHttp(input, "Envia resposta (Evolution)", "message/sendText",
+      `={{ JSON.stringify({ number: ${MSG}.phone, text: $json.text, delay: Math.min(1200 + $json.text.length * 25, 4000) }) }}`),
+  );
+  g.chain(agent, split, send);
+
+  // erro no agente: resposta segura para o cliente não ficar sem retorno
+  const fallback = g.add(
+    evolutionHttp(input, "Resposta de contingência", "message/sendText",
+      `={{ JSON.stringify({ number: ${MSG}.phone, text: 'Desculpe, tive um problema para responder agora. Já já te retorno por aqui.' }) }}`,
+      { onError: "continueRegularOutput" }),
+    0,
+  );
+  fallback.position = [agent.position[0] + 240, -200];
+  g.link(agent, fallback, "main", 1);
+
+  if (usesLeads) {
+    const mark = g.add({
+      name: "Registra resposta enviada",
+      type: NODE.postgres.type,
+      typeVersion: NODE.postgres.v,
+      credentials: pg(),
+      executeOnce: true,
+      parameters: {
+        operation: "executeQuery",
+        query: `update ${TABLES.leads} set last_outbound_at = now() where agent_key = $1 and jid = $2;`,
+        options: { queryReplacement: `={{ ['${agentKey}', ${MSG}.jid] }}` },
+      },
+    });
+    g.link(send, mark);
+  }
+
+  // 7. Follow-up automático (linha própria, disparada por agendamento)
+  if (has("followup")) {
+    const y = 560;
+    const { afterHours, maxAttempts } = config.followup;
+    const messages = (plan.followupMessages.length ? plan.followupMessages : ["Oi{nome}! Conseguiu ver minha última mensagem? Fico à disposição."]).slice(0, maxAttempts);
+    const trigger = g.add({
+      name: "A cada hora (follow-up)",
+      type: NODE.schedule.type,
+      typeVersion: NODE.schedule.v,
+      position: [0, y],
+      parameters: { rule: { interval: [{ field: "hours", hoursInterval: 1 }] } },
+    });
+    const pending = g.add({
+      name: "FOLLOWUP: contatos sem resposta",
+      type: NODE.postgres.type,
+      typeVersion: NODE.postgres.v,
+      position: [240, y],
+      credentials: pg(),
+      parameters: {
+        operation: "executeQuery",
+        query: `select jid, coalesce(name, '') as name, followups from ${TABLES.leads}
+where agent_key = $1
+  and last_outbound_at is not null
+  and (last_inbound_at is null or last_outbound_at > last_inbound_at)
+  and last_outbound_at < now() - make_interval(hours => $2::int * (followups + 1))
+  and followups < $3
+  and (paused_until is null or paused_until < now())
+  and extract(hour from now() at time zone 'America/Sao_Paulo') between 9 and 19
+limit 50;`,
+        options: { queryReplacement: `={{ ['${agentKey}', ${Math.round(afterHours)}, ${maxAttempts}] }}` },
+      },
+    });
+    const compose = g.add({
+      name: "FOLLOWUP: monta mensagem",
+      type: NODE.code.type,
+      typeVersion: NODE.code.v,
+      position: [480, y],
+      parameters: {
+        mode: "runOnceForEachItem",
+        jsCode: [
+          `const messages = ${JSON.stringify(messages.map(safeText))};`,
+          "const first = String($json.name || '').split(' ')[0];",
+          "const text = messages[Math.min($json.followups, messages.length - 1)].replace('{nome}', first ? ' ' + first : '');",
+          "return { json: { jid: $json.jid, phone: $json.jid.split('@')[0], text } };",
+        ].join("\n"),
+      },
+    });
+    const sendFu = g.add({
+      ...evolutionHttp(input, "FOLLOWUP: envia", "message/sendText",
+        "={{ JSON.stringify({ number: $json.phone, text: $json.text }) }}", { onError: "continueRegularOutput" }),
+      position: [720, y],
+    });
+    const updateFu = g.add({
+      name: "FOLLOWUP: registra tentativa",
+      type: NODE.postgres.type,
+      typeVersion: NODE.postgres.v,
+      position: [960, y],
+      credentials: pg(),
+      parameters: {
+        operation: "executeQuery",
+        query: `update ${TABLES.leads} set followups = followups + 1, last_outbound_at = now() where agent_key = $1 and jid = $2;`,
+        options: { queryReplacement: `={{ ['${agentKey}', $('FOLLOWUP: monta mensagem').item.json.jid] }}` },
+      },
+    });
+    g.chain(trigger, pending, compose, sendFu, updateFu);
+  }
+
+  const settings: Record<string, unknown> = { executionOrder: "v1", timezone: "America/Sao_Paulo", saveManualExecutions: true };
+  if (input.errorWorkflowId) settings.errorWorkflow = input.errorWorkflowId;
+
+  return {
+    name: `[IONEXT] ${config.identity.clientName} — ${config.identity.agentName}`.slice(0, 120),
+    nodes: g.nodes,
+    connections: g.connections,
+    settings,
+  };
+}
+
+function boolIf(expr: string) {
+  return {
+    conditions: {
+      options: { caseSensitive: true, leftValue: "", typeValidation: "loose", version: 2 },
+      conditions: [
+        { id: randomUUID(), leftValue: expr, rightValue: "", operator: { type: "boolean", operation: "true", singleValue: true } },
+      ],
+      combinator: "and",
+    },
+    options: {},
+  };
+}
+
+function languageCode(lang: string) {
+  return (lang || "pt-BR").split("-")[0].toLowerCase();
+}
+
+/** Atualização leve: troca só o prompt do agente num workflow já implantado */
+export function patchSystemPrompt(workflow: N8nWorkflow, oldAgentNodeName: string | undefined, plan: AgentPlan, config: AgentConfig): N8nWorkflow {
+  const fresh = JSON.parse(JSON.stringify(workflow)) as N8nWorkflow;
+  const agent = fresh.nodes.find((n) => n.type === NODE.agent.type && (!oldAgentNodeName || n.name === oldAgentNodeName));
+  if (!agent) throw new Error("Nó do agente não encontrado no workflow atual");
+  const opts = (agent.parameters.options ?? {}) as Record<string, unknown>;
+  const current = String(opts.systemMessage ?? "");
+  const ctxIdx = current.indexOf("\n\n## Contexto da conversa");
+  const ctx = ctxIdx >= 0 ? current.slice(ctxIdx) : "";
+  opts.systemMessage = "=" + safeText(plan.systemPrompt) + ctx;
+  agent.parameters.options = opts;
+  // temperatura/modelo também são ajustes leves
+  const model = fresh.nodes.find((n) => n.type === NODE.openAiChat.type);
+  if (model) {
+    model.parameters.model = { __rl: true, value: config.model.name, mode: "list" };
+    model.parameters.options = { ...(model.parameters.options as object), temperature: config.model.temperature };
+  }
+  return fresh;
+}

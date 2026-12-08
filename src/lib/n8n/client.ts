@@ -1,0 +1,54 @@
+import "server-only";
+import { env } from "../env";
+import type { N8nWorkflow } from "./types";
+
+/** Cliente da API pública oficial do n8n (/api/v1). A chave nunca sai do servidor. */
+export class N8nError extends Error {
+  constructor(message: string, public status: number, public body: unknown) {
+    super(message);
+  }
+}
+
+function base() {
+  const url = env.n8nUrl();
+  const key = env.n8nKey();
+  if (!url || !key) throw new Error("n8n não configurado: defina N8N_API_URL e N8N_API_KEY.");
+  return { url, key };
+}
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const { url, key } = base();
+  const res = await fetch(`${url}/api/v1${path}`, {
+    method,
+    headers: { "X-N8N-API-KEY": key, "Content-Type": "application/json", Accept: "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    cache: "no-store",
+  });
+  const text = await res.text();
+  let data: unknown = text;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {}
+  if (!res.ok) {
+    const msg = (data as { message?: string })?.message ?? text.slice(0, 300);
+    throw new N8nError(`n8n ${method} ${path} → ${res.status}: ${msg}`, res.status, data);
+  }
+  return data as T;
+}
+
+export type N8nWorkflowRecord = N8nWorkflow & { id: string; active: boolean; updatedAt?: string };
+
+export const n8n = {
+  ping: () => call<{ data: unknown[] }>("GET", "/workflows?limit=1"),
+  getWorkflow: (id: string) => call<N8nWorkflowRecord>("GET", `/workflows/${id}`),
+  createWorkflow: (wf: N8nWorkflow) => call<N8nWorkflowRecord>("POST", "/workflows", wf),
+  updateWorkflow: (id: string, wf: N8nWorkflow) => call<N8nWorkflowRecord>("PUT", `/workflows/${id}`, wf),
+  activate: (id: string) => call<N8nWorkflowRecord>("POST", `/workflows/${id}/activate`),
+  deactivate: (id: string) => call<N8nWorkflowRecord>("POST", `/workflows/${id}/deactivate`),
+  deleteWorkflow: (id: string) => call<unknown>("DELETE", `/workflows/${id}`),
+  createCredential: (name: string, type: string, data: Record<string, unknown>) =>
+    call<{ id: string; name: string }>("POST", "/credentials", { name, type, data }),
+  deleteCredential: (id: string) => call<unknown>("DELETE", `/credentials/${id}`),
+  editorUrl: (id: string) => `${base().url}/workflow/${id}`,
+  webhookUrl: (path: string) => `${base().url}/webhook/${path}`,
+};
