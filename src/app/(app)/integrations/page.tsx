@@ -43,7 +43,7 @@ export default function IntegrationsPage() {
       <div className="grid gap-4 md:grid-cols-2">
         <Group title="Plataforma">
           <Item ok={s.supabase} label="Supabase" env="NEXT_PUBLIC_SUPABASE_URL · NEXT_PUBLIC_SUPABASE_ANON_KEY · SUPABASE_SERVICE_ROLE_KEY" />
-          <Item ok={s.claude} label={`Claude (${r.model})`} env="ANTHROPIC_API_KEY · ANTHROPIC_MODEL (opcional)" />
+          <Item ok={s.claude} label={`Claude (${r.model})`} env="OPENROUTER_API_KEY (mesmo saldo da Julia) · OPENROUTER_MODEL (opcional) — ou ANTHROPIC_API_KEY" />
           <Item ok={s.embeddings} label="Embeddings OpenAI" env="OPENAI_API_KEY — sem ela a busca usa só texto" optional />
           <Item ok label={`URL pública: ${r.appUrl}`} env="APP_URL — usada pelas tools de conhecimento no n8n" />
         </Group>

@@ -18,12 +18,23 @@ function base() {
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const { url, key } = base();
-  const res = await fetch(`${url}/api/v1${path}`, {
-    method,
-    headers: { "X-N8N-API-KEY": key, "Content-Type": "application/json", Accept: "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    cache: "no-store",
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${url}/api/v1${path}`, {
+      method,
+      headers: { "X-N8N-API-KEY": key, "Content-Type": "application/json", Accept: "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      cache: "no-store",
+      signal: AbortSignal.timeout(20000),
+    });
+  } catch (e) {
+    const cause = (e as { cause?: { code?: string; message?: string } }).cause;
+    throw new N8nError(
+      `Não consegui alcançar o n8n em ${url} (${cause?.code ?? ""} ${cause?.message ?? (e as Error).message}). Confira se N8N_API_URL é só o endereço base, sem /api/v1 nem barra no fim, e se o n8n está no ar.`,
+      0,
+      null,
+    );
+  }
   const text = await res.text();
   let data: unknown = text;
   try {

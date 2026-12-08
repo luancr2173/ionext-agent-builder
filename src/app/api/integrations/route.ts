@@ -2,6 +2,7 @@ import { handle, ok } from "@/lib/api";
 import { requireUser } from "@/lib/supabase/server";
 import { integrationStatus, env } from "@/lib/env";
 import { n8n } from "@/lib/n8n/client";
+import { engineerModel } from "@/lib/claude";
 
 /** Status das integrações (sem valores) + teste real de conexão com o n8n */
 export async function GET(req: Request) {
@@ -20,6 +21,6 @@ export async function GET(req: Request) {
         }
       }
     }
-    return ok({ status, n8nCheck, appUrl: env.appUrl(), model: env.anthropicModel() });
+    return ok({ status, n8nCheck, appUrl: env.appUrl(), model: engineerModel() });
   });
 }

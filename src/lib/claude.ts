@@ -1,13 +1,68 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
+import OpenAI from "openai";
 import { env } from "./env";
 import { selectedCapabilities, type AgentConfig } from "./agent-config";
 import type { AgentPlan } from "./n8n/types";
 
-function client() {
-  const key = env.anthropicKey();
-  if (!key) throw new Error("ANTHROPIC_API_KEY não configurada.");
-  return new Anthropic({ apiKey: key });
+/**
+ * O "engenheiro" pode rodar por dois caminhos:
+ *  - API da Anthropic (ANTHROPIC_API_KEY), ou
+ *  - OpenRouter (OPENROUTER_API_KEY), usando um modelo Claude pelo saldo do OpenRouter.
+ * As duas devolvem o resultado por chamada de ferramenta forçada (JSON estruturado).
+ */
+type CallOpts = { system: string; user: string; pdfBase64?: string; tool: Anthropic.Tool; maxTokens: number };
+
+async function callTool<T>(o: CallOpts): Promise<T | null> {
+  const anthropicKey = env.anthropicKey();
+  const openrouterKey = env.openrouterKey();
+  if (anthropicKey) {
+    const content: Anthropic.ContentBlockParam[] = o.pdfBase64
+      ? [{ type: "document", source: { type: "base64", media_type: "application/pdf", data: o.pdfBase64 } }, { type: "text", text: o.user }]
+      : [{ type: "text", text: o.user }];
+    const res = await new Anthropic({ apiKey: anthropicKey }).messages.create({
+      model: env.anthropicModel(),
+      max_tokens: o.maxTokens,
+      system: o.system,
+      tools: [o.tool],
+      tool_choice: { type: "tool", name: o.tool.name },
+      messages: [{ role: "user", content }],
+    });
+    const block = res.content.find((b) => b.type === "tool_use");
+    return block && block.type === "tool_use" ? (block.input as T) : null;
+  }
+  if (openrouterKey) {
+    const client = new OpenAI({
+      apiKey: openrouterKey,
+      baseURL: "https://openrouter.ai/api/v1",
+      defaultHeaders: { "HTTP-Referer": env.appUrl(), "X-Title": "IONEXT Agent Builder" },
+    });
+    const userContent: OpenAI.Chat.Completions.ChatCompletionContentPart[] = o.pdfBase64
+      ? [{ type: "file", file: { filename: "catalogo.pdf", file_data: `data:application/pdf;base64,${o.pdfBase64}` } }, { type: "text", text: o.user }]
+      : [{ type: "text", text: o.user }];
+    const res = await client.chat.completions.create({
+      model: env.openrouterModel(),
+      max_tokens: o.maxTokens,
+      messages: [
+        { role: "system", content: o.system },
+        { role: "user", content: userContent },
+      ],
+      tools: [{ type: "function", function: { name: o.tool.name, description: o.tool.description, parameters: o.tool.input_schema as Record<string, unknown> } }],
+      tool_choice: { type: "function", function: { name: o.tool.name } },
+    });
+    const call = res.choices[0]?.message?.tool_calls?.[0];
+    if (!call || call.type !== "function") return null;
+    try {
+      return JSON.parse(call.function.arguments) as T;
+    } catch {
+      throw new Error("O modelo devolveu um JSON inválido.");
+    }
+  }
+  throw new Error("Configure ANTHROPIC_API_KEY ou OPENROUTER_API_KEY para o engenheiro de agentes.");
+}
+
+export function engineerModel() {
+  return env.anthropicKey() ? env.anthropicModel() : env.openrouterKey() ? `${env.openrouterModel()} (OpenRouter)` : "não configurado";
 }
 
 /**
@@ -88,17 +143,13 @@ Regras do prompt de sistema:
 - Não mencione nomes de tools para o cliente final.
 `.trim();
 
-  const res = await client().messages.create({
-    model: env.anthropicModel(),
-    max_tokens: 8000,
+  const p = await callTool<AgentPlan>({
     system: `Você é o engenheiro de agentes de IA da IONEXT. Constrói agentes de atendimento e vendas para WhatsApp que parecem humanos e convertem.\n\n${JULIA_PLAYBOOK}`,
-    tools: [planTool],
-    tool_choice: { type: "tool", name: planTool.name },
-    messages: [{ role: "user", content: user }],
+    user,
+    tool: planTool,
+    maxTokens: 8000,
   });
-  const block = res.content.find((b) => b.type === "tool_use");
-  if (!block || block.type !== "tool_use") throw new Error("O Claude não devolveu o plano do agente.");
-  const p = block.input as AgentPlan;
+  if (!p) throw new Error("O modelo não devolveu o plano do agente.");
   if (!p.systemPrompt || p.systemPrompt.length < 200) throw new Error("Plano do Claude veio incompleto (prompt muito curto).");
   return {
     systemPrompt: p.systemPrompt,
@@ -148,38 +199,25 @@ const productsTool: Anthropic.Tool = {
 
 /** Extrai produtos de um trecho do catálogo (sem inventar campos) */
 export async function extractCatalogItems(text: string, clientName: string) {
-  const res = await client().messages.create({
-    model: env.anthropicModel(),
-    max_tokens: 16000,
+  const input = await callTool<{ products?: ExtractedProduct[]; generalInfo?: string }>({
     system: "Você extrai dados de catálogos comerciais com precisão. Registre apenas o que está escrito; não invente preços, códigos ou atributos.",
-    tools: [productsTool],
-    tool_choice: { type: "tool", name: productsTool.name },
-    messages: [{ role: "user", content: `Catálogo de ${clientName}. Trecho:\n\n${text}` }],
+    user: `Catálogo de ${clientName}. Trecho:\n\n${text}`,
+    tool: productsTool,
+    maxTokens: 16000,
   });
-  const block = res.content.find((b) => b.type === "tool_use");
-  if (!block || block.type !== "tool_use") return { products: [] as ExtractedProduct[], generalInfo: "" };
-  const input = block.input as { products?: ExtractedProduct[]; generalInfo?: string };
+  if (!input) return { products: [] as ExtractedProduct[], generalInfo: "" };
   return { products: (input.products ?? []).filter((p) => p?.name), generalInfo: input.generalInfo ?? "" };
 }
 
 /** Catálogo escaneado (sem camada de texto): o Claude lê o PDF diretamente */
 export async function extractCatalogFromPdf(base64: string, clientName: string) {
-  const res = await client().messages.create({
-    model: env.anthropicModel(),
-    max_tokens: 32000,
+  const input = await callTool<{ products?: ExtractedProduct[]; generalInfo?: string }>({
     system: "Você extrai dados de catálogos comerciais com precisão. Registre apenas o que está escrito; não invente preços, códigos ou atributos.",
-    tools: [productsTool],
-    tool_choice: { type: "tool", name: productsTool.name },
-    messages: [{
-      role: "user",
-      content: [
-        { type: "document", source: { type: "base64", media_type: "application/pdf", data: base64 } },
-        { type: "text", text: `Catálogo de ${clientName}. Extraia todos os produtos/serviços.` },
-      ],
-    }],
+    user: `Catálogo de ${clientName}. Extraia todos os produtos/serviços.`,
+    pdfBase64: base64,
+    tool: productsTool,
+    maxTokens: 32000,
   });
-  const block = res.content.find((b) => b.type === "tool_use");
-  if (!block || block.type !== "tool_use") return { products: [] as ExtractedProduct[], generalInfo: "" };
-  const input = block.input as { products?: ExtractedProduct[]; generalInfo?: string };
+  if (!input) return { products: [] as ExtractedProduct[], generalInfo: "" };
   return { products: (input.products ?? []).filter((p) => p?.name), generalInfo: input.generalInfo ?? "" };
 }

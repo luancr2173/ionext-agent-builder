@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { supabaseAdmin } from "../supabase/server";
 import { env } from "../env";
 import { agentConfigSchema, CREDENTIALS, requiredCredentials, type AgentConfig, type CredentialKey } from "../agent-config";
-import { planAgent } from "../claude";
+import { engineerModel, planAgent } from "../claude";
 import { assembleWorkflow, patchSystemPrompt } from "../n8n/assemble";
 import { validateWorkflow } from "../n8n/validate";
 import { n8n, N8nError } from "../n8n/client";
@@ -89,7 +89,7 @@ export async function runBuild(buildId: string) {
       catalogSummary = `${productStats.products} produtos (${productStats.withPrice} com preço). Categorias: ${cats.join(", ") || "não identificadas"}. Exemplos: ${(sample ?? []).slice(0, 12).map((s) => s.title).join("; ")}.`;
     }
     const toolNames = toolNamesFor(config, { catalog: catalog.length > 0, documents: docs.length > 0 });
-    await log("analyzing", `Claude projetando o agente (${env.anthropicModel()})…`, "info", { toolNames });
+    await log("analyzing", `Claude projetando o agente (${engineerModel()})…`, "info", { toolNames });
     const plan = await planAgent(config, {
       toolNames,
       catalogSummary,

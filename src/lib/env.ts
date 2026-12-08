@@ -19,6 +19,8 @@ export const env = {
   supabaseService: () => required("SUPABASE_SERVICE_ROLE_KEY"),
   anthropicKey: () => opt("ANTHROPIC_API_KEY"),
   anthropicModel: () => opt("ANTHROPIC_MODEL") ?? "claude-sonnet-5-5",
+  openrouterKey: () => opt("OPENROUTER_API_KEY"),
+  openrouterModel: () => opt("OPENROUTER_MODEL") ?? "anthropic/claude-sonnet-4.6",
   openaiKey: () => opt("OPENAI_API_KEY"),
   embeddingModel: () => opt("OPENAI_EMBEDDING_MODEL") ?? "text-embedding-3-small",
   n8nUrl: () => opt("N8N_API_URL")?.replace(/\/$/, ""),
@@ -33,7 +35,7 @@ export const env = {
 export function integrationStatus() {
   return {
     supabase: !!opt("NEXT_PUBLIC_SUPABASE_URL") && !!opt("SUPABASE_SERVICE_ROLE_KEY"),
-    claude: !!env.anthropicKey(),
+    claude: !!env.anthropicKey() || !!env.openrouterKey(),
     embeddings: !!env.openaiKey(),
     n8n: !!env.n8nUrl() && !!env.n8nKey(),
     evolutionWebhookSetup: !!env.evolutionUrl() && !!env.evolutionKey(),
