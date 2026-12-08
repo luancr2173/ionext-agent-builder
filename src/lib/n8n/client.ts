@@ -17,6 +17,19 @@ function base() {
 }
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  // n8n reiniciando ("Database is not ready") ou proxy instável: tenta de novo com espera
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await callOnce<T>(method, path, body);
+    } catch (e) {
+      const status = e instanceof N8nError ? e.status : 0;
+      if (attempt >= 4 || ![0, 502, 503, 504].includes(status)) throw e;
+      await new Promise((r) => setTimeout(r, attempt * 4000));
+    }
+  }
+}
+
+async function callOnce<T>(method: string, path: string, body?: unknown): Promise<T> {
   const { url, key } = base();
   let res: Response;
   try {

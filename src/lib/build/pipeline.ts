@@ -98,7 +98,7 @@ export async function runBuild(buildId: string) {
       // Modo assinatura: o pedido fica salvo e o Claude do chat escreve o plano em builds.plan.
       await db.from("builds").update({
         status: "awaiting_engineer",
-        plan_request: { system: PLAN_SYSTEM, user: planPrompt(config, planCtx), schema: PLAN_SCHEMA, toolNames, agentName: config.identity.agentName, clientName: config.identity.clientName },
+        plan_request: { configHash: sha(config), system: PLAN_SYSTEM, user: planPrompt(config, planCtx), schema: PLAN_SCHEMA, toolNames, agentName: config.identity.agentName, clientName: config.identity.clientName },
       }).eq("id", buildId);
       await log("analyzing", "Aguardando o Claude: no chat do Claude, peça “constrói os agentes pendentes do Agent Builder”. A construção continua sozinha quando o plano chegar.", "warn");
       return;
@@ -118,7 +118,8 @@ export async function runBuild(buildId: string) {
       await log("building", "Mudança só de comportamento: atualizando o prompt do agente sem reconstruir o workflow.");
     } else {
       let knowledgeCredentialId: string | undefined = agent.n8n_credential_id ?? undefined;
-      if ((catalog.length || docs.length) && !knowledgeCredentialId) {
+      const needsKnowledge = toolNames.includes("Consultar_Catalogo") || toolNames.includes("Consultar_Documentos");
+      if (needsKnowledge && !knowledgeCredentialId) {
         const token = randomBytes(32).toString("base64url");
         const cred = await n8n.createCredential(`IONEXT conhecimento ${agent.agent_key}`, "httpHeaderAuth", { name: "x-agent-token", value: token });
         knowledgeCredentialId = cred.id;

@@ -2,7 +2,7 @@ import { after } from "next/server";
 import { agentConfigSchema } from "@/lib/agent-config";
 import { handle, ok } from "@/lib/api";
 import { HttpError, requireUser, supabaseAdmin } from "@/lib/supabase/server";
-import { hashes, runBuild } from "@/lib/build/pipeline";
+import { hashes, runBuild, sha } from "@/lib/build/pipeline";
 
 export const maxDuration = 300;
 
@@ -39,9 +39,14 @@ export async function POST(req: Request, { params }: Ctx) {
       }
     }
 
+    // Nova tentativa com a mesma configuração: reaproveita o plano já escrito pelo Claude
+    const { data: prevPlans } = await admin.from("builds").select("plan, plan_request").eq("agent_id", id).not("plan", "is", null).order("created_at", { ascending: false }).limit(1);
+    const prev = prevPlans?.[0];
+    const reusePlan = prev && (prev.plan_request as { configHash?: string } | null)?.configHash === sha(agentConfigSchema.parse(agent.config)) ? prev : null;
+
     const { data: build, error } = await admin
       .from("builds")
-      .insert({ agent_id: id, owner_id: user.id, mode, status: "queued" })
+      .insert({ agent_id: id, owner_id: user.id, mode, status: "queued", plan: reusePlan?.plan ?? null, plan_request: reusePlan?.plan_request ?? null })
       .select("id")
       .single();
     if (error) throw error;
