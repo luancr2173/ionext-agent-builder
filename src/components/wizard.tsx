@@ -301,6 +301,13 @@ export function Wizard({ initial, agentId: initialId, deployed, initialStep = 0 
                 <input type="range" min={0} max={1} step={0.1} value={config.model.temperature} onChange={(e) => set("model", { temperature: Number(e.target.value) })} className="mt-2 w-full accent-[var(--accent)]" />
               </div>
             </Card>
+            <label className="mt-4 flex items-start gap-3 text-sm">
+              <Switch checked={config.channel.replaceWebhook} onChange={(v) => set("channel", { replaceWebhook: v })} label="Substituir o webhook atual" />
+              <span>
+                Substituir o webhook atual da instância
+                <span className="block text-xs text-muted">Deixe desligado para o app recusar implantar numa instância que já atende outro agente, como a Julia.</span>
+              </span>
+            </label>
             {integrations && !integrations.status.evolutionWebhookSetup && (
               <p className="mt-3 text-xs text-muted">Sem EVOLUTION_API_KEY no servidor, o webhook da instância precisa ser apontado manualmente. O endereço aparece ao fim da implantação.</p>
             )}

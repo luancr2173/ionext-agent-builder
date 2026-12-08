@@ -8,6 +8,8 @@ import { assembleWorkflow, patchSystemPrompt } from "../n8n/assemble";
 import { validateWorkflow } from "../n8n/validate";
 import { n8n, N8nError } from "../n8n/client";
 import type { AgentPlan, N8nWorkflow } from "../n8n/types";
+import { evolution } from "../evolution";
+import { SMOKE_PREFIX } from "../n8n/assemble";
 
 
 export const sha = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex").slice(0, 16);
@@ -65,6 +67,22 @@ export async function runBuild(buildId: string) {
     const missing = requiredCredentials(config).filter((k) => !env.credentialId(k));
     if (missing.length) throw new Error(`Conecte no n8n e informe o id das credenciais: ${missing.map((k) => `${CREDENTIALS[k].label} (${CREDENTIALS[k].env})`).join("; ")}`);
     if (!env.n8nUrl() || !env.n8nKey()) throw new Error("Defina N8N_API_URL e N8N_API_KEY.");
+    // Verificações antes de gastar qualquer etapa
+    await n8n.ping();
+    await log("preparing", "n8n respondeu: conexão e chave da API ok.");
+    if (evolution.configured()) {
+      const st = await evolution.connectionState(config.channel.evolutionInstance).catch((e) => { throw new Error(`Instância "${config.channel.evolutionInstance}" não encontrada na Evolution: ${(e as Error).message}`); });
+      if (st?.instance?.state !== "open") throw new Error(`A instância "${config.channel.evolutionInstance}" não está conectada ao WhatsApp (estado: ${st?.instance?.state ?? "desconhecido"}). Conecte o QR code na Evolution e tente de novo.`);
+      await log("preparing", `Instância "${config.channel.evolutionInstance}" conectada ao WhatsApp.`);
+    }
+    if (env.openrouterKey()) {
+      const r = await fetch("https://openrouter.ai/api/v1/credits", { headers: { Authorization: `Bearer ${env.openrouterKey()}` } }).catch(() => null);
+      const c = r?.ok ? ((await r.json()) as { data?: { total_credits?: number; total_usage?: number } }).data : null;
+      if (c && typeof c.total_credits === "number" && typeof c.total_usage === "number") {
+        const left = c.total_credits - c.total_usage;
+        if (left < 1) await log("preparing", `Saldo do OpenRouter baixo (US$ ${left.toFixed(2)}). O agente usa o OpenRouter para responder: sem saldo, ele manda a mensagem de contingência.`, "warn");
+      }
+    }
     await log("preparing", `Materiais prontos: ${catalog.length} catálogo(s), ${docs.length} documento(s).`);
 
     const h = hashes(config, ready.map((s) => s.kind));
@@ -182,16 +200,43 @@ export async function runBuild(buildId: string) {
     }
     const webhookUrl = n8n.webhookUrl(`ionext/${agent.agent_key}`);
 
-    if (env.evolutionKey() && config.channel.evolutionInstance) {
-      const res = await fetch(`${env.evolutionUrl()}/webhook/set/${encodeURIComponent(config.channel.evolutionInstance)}`, {
+    // Teste de fumaça: manda uma mensagem de verificação (ignorada pelo agente) e confere a execução no n8n
+    if (shouldBeActive) {
+      await fetch(webhookUrl, {
         method: "POST",
-        headers: { apikey: env.evolutionKey()!, "Content-Type": "application/json" },
-        body: JSON.stringify({ webhook: { enabled: true, url: webhookUrl, byEvents: false, base64: false, events: ["MESSAGES_UPSERT"] } }),
-      });
-      if (res.ok) await log("deploying", `Webhook da instância "${config.channel.evolutionInstance}" apontado para o agente.`);
-      else await log("deploying", `Não consegui configurar o webhook na Evolution (${res.status}). Configure manualmente: ${webhookUrl}`, "warn");
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ event: "messages.upsert", instance: config.channel.evolutionInstance, data: { key: { remoteJid: "0@s.whatsapp.net", fromMe: false, id: `${SMOKE_PREFIX}${Date.now()}` }, pushName: "Agent Builder", message: { conversation: "verificação" } } }),
+      }).then((r) => { if (!r.ok) throw new Error(`O webhook do agente não respondeu (${r.status}).`); });
+      let exec: { id: string; status: string } | null = null;
+      for (let i = 0; i < 8; i++) {
+        await new Promise((r) => setTimeout(r, 2000));
+        exec = await n8n.lastExecution(workflowId);
+        if (exec && exec.status !== "running" && exec.status !== "new" && exec.status !== "waiting") break;
+      }
+      if (!exec) throw new Error("O n8n não registrou a execução de verificação. Confira se o workflow está ativo.");
+      if (exec.status !== "success") {
+        const why = await n8n.executionError(exec.id).catch(() => null);
+        throw new Error(`A verificação no n8n falhou (${exec.status})${why ? `: ${why}` : ""}.`);
+      }
+      await log("deploying", "Verificação ok: o n8n recebeu a mensagem de teste e o banco do agente está pronto.");
+    }
+
+    if (evolution.configured()) {
+      const instance = config.channel.evolutionInstance;
+      const current = await evolution.findWebhook(instance).catch(() => null);
+      const currentUrl = current?.url ?? "";
+      const ours = currentUrl === webhookUrl;
+      const otherAgent = currentUrl && !ours && current?.enabled !== false;
+      if (otherAgent && !config.channel.replaceWebhook) {
+        throw new Error(`A instância "${instance}" já envia mensagens para outro workflow (${currentUrl}). Para não desligar outro agente (como a Julia), use outra instância ou marque "Substituir o webhook atual" no canal.`);
+      }
+      await evolution.setWebhook(instance, webhookUrl);
+      const check = await evolution.findWebhook(instance);
+      if (check?.url !== webhookUrl || check?.webhookByEvents || check?.enabled === false)
+        throw new Error(`O webhook da instância "${instance}" não ficou como esperado (url: ${check?.url}, por eventos: ${check?.webhookByEvents}). Ajuste na Evolution: URL ${webhookUrl}, "Webhook by Events" desligado.`);
+      await log("deploying", `Webhook da instância "${instance}" apontado para o agente e conferido${otherAgent ? ` (substituiu ${currentUrl})` : ""}.`, otherAgent ? "warn" : "info");
     } else {
-      await log("deploying", `Configure o webhook da instância na Evolution para: ${webhookUrl}`, "warn");
+      await log("deploying", `Configure na Evolution, instância "${config.channel.evolutionInstance}": Events → Webhook → URL ${webhookUrl}, Enabled ligado, "Webhook by Events" e "Base64" desligados, evento MESSAGES_UPSERT.`, "warn");
     }
 
     await db.from("agents").update({

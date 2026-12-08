@@ -73,6 +73,15 @@ export const n8n = {
   createCredential: (name: string, type: string, data: Record<string, unknown>) =>
     call<{ id: string; name: string }>("POST", "/credentials", { name, type, data }),
   deleteCredential: (id: string) => call<unknown>("DELETE", `/credentials/${id}`),
+  lastExecution: async (workflowId: string) => {
+    const r = await call<{ data: { id: string; status: string; startedAt: string }[] }>("GET", `/executions?workflowId=${workflowId}&limit=1`);
+    return (r.data[0] as { id: string; status: string; startedAt: string } | undefined) ?? null;
+  },
+  executionError: async (id: string) => {
+    const r = await call<{ data?: { resultData?: { error?: { message?: string; node?: { name?: string } } } } }>("GET", `/executions/${id}?includeData=true`);
+    const err = r.data?.resultData?.error;
+    return err ? `${err.node?.name ? `nó "${err.node.name}": ` : ""}${err.message ?? "erro sem mensagem"}` : null;
+  },
   editorUrl: (id: string) => `${base().url}/workflow/${id}`,
   webhookUrl: (path: string) => `${base().url}/webhook/${path}`,
 };

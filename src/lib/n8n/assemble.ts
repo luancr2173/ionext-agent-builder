@@ -122,6 +122,9 @@ function evolutionSend(input: AssembleInput, name: string, instance: string, rem
 
 const MSG = "$('Dados da mensagem').first().json";
 
+/** Mensagens de verificação automática do Agent Builder (nunca chegam ao agente) */
+export const SMOKE_PREFIX = "ionext-smoke-";
+
 export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
   const { config, agentKey, plan } = input;
   const caps = new Set(config.capabilities as CapabilityId[]);
@@ -168,19 +171,12 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
         "  isAudio,",
         "  text,",
         "  autoReply,",
-        "  shouldReply: !key.fromMe && !jid.endsWith('@g.us') && !jid.includes('broadcast') && (text.trim() !== '' || isAudio) && !autoReply,",
+        "  shouldReply: !String(key.id ?? '').startsWith('ionext-smoke-') && !key.fromMe && !jid.endsWith('@g.us') && !jid.includes('broadcast') && (text.trim() !== '' || isAudio) && !autoReply,",
         "} }];",
       ].join("\n"),
     },
   });
 
-  const shouldReply = g.add({
-    name: has("bot_guard") ? "Deve responder? (não é bot)" : "Deve responder?",
-    type: NODE.if.type,
-    typeVersion: NODE.if.v,
-    parameters: boolIf("={{ $json.shouldReply }}"),
-  });
-  g.chain(webhook, parse, shouldReply);
 
   // Garante as tabelas compartilhadas (idempotente): nenhum setup manual no Postgres
   const ensureTables = g.add({
@@ -200,9 +196,15 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
       options: {},
     },
   });
-  g.link(shouldReply, ensureTables);
+  const shouldReply = g.add({
+    name: has("bot_guard") ? "Deve responder? (não é bot)" : "Deve responder?",
+    type: NODE.if.type,
+    typeVersion: NODE.if.v,
+    parameters: boolIf("={{ $json.shouldReply }}"),
+  });
+  g.chain(webhook, parse, ensureTables, shouldReply);
 
-  let cursor: N8nNode = ensureTables;
+  let cursor: N8nNode = shouldReply;
 
   // 2. Atendimento humano: agente pausado para o contato?
   if (has("human_handoff")) {

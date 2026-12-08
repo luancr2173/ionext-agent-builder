@@ -93,7 +93,8 @@ export const agentConfigSchema = z.object({
     type: z.enum(["whatsapp"]).default("whatsapp"),
     evolutionInstance: z.string().max(120).default(""),
     handoffNumber: z.string().max(30).default(""),
-  }).default({ type: "whatsapp", evolutionInstance: "", handoffNumber: "" }),
+    replaceWebhook: z.boolean().default(false),
+  }).default({ type: "whatsapp", evolutionInstance: "", handoffNumber: "", replaceWebhook: false }),
   scheduling: z.object({
     calendarId: z.string().default("primary"),
     meetingMinutes: z.number().int().min(10).max(240).default(30),

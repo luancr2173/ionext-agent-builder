@@ -58,7 +58,8 @@ export function BuildMonitor({ buildId, onDone, silent }: { buildId: string; onD
   const status = build?.status ?? "queued";
   const failedStep = status === "error" ? [...logs].reverse().find((l) => l.step !== "error")?.step : null;
   const order = BUILD_STEPS.map((s) => s.id as string);
-  const currentIdx = status === "error" ? order.indexOf(failedStep ?? "preparing") : status === "awaiting_engineer" ? order.indexOf("analyzing") : order.indexOf(status);
+  const idx = status === "error" ? order.indexOf(failedStep ?? "preparing") : status === "awaiting_engineer" ? order.indexOf("analyzing") : order.indexOf(status);
+  const currentIdx = idx >= 0 ? idx : 1;
   const awaiting = status === "awaiting_engineer";
 
   return (
