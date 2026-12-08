@@ -113,24 +113,24 @@ create or replace function public.match_knowledge(
 ) returns table (id uuid, kind text, title text, content text, data jsonb, score float)
 language sql stable as $$
   with vec as (
-    select i.id, 1 - (i.embedding <=> p_query_embedding) as s
-    from public.knowledge_items i join public.knowledge_sources s on s.id = i.source_id
+    select i.id, 1 - (i.embedding <=> p_query_embedding) as sc
+    from public.knowledge_items i join public.knowledge_sources src on src.id = i.source_id
     where i.agent_id = p_agent_id and i.embedding is not null and p_query_embedding is not null
-      and (p_source_kind is null or s.kind = p_source_kind) and s.status = 'ready'
+      and (p_source_kind is null or src.kind = p_source_kind) and src.status = 'ready'
     order by i.embedding <=> p_query_embedding
     limit p_match_count * 3
   ), txt as (
-    select i.id, ts_rank(i.fts, websearch_to_tsquery('portuguese', p_query_text)) as s
-    from public.knowledge_items i join public.knowledge_sources s on s.id = i.source_id
+    select i.id, ts_rank(i.fts, websearch_to_tsquery('portuguese', p_query_text)) as sc
+    from public.knowledge_items i join public.knowledge_sources src on src.id = i.source_id
     where i.agent_id = p_agent_id and i.fts @@ websearch_to_tsquery('portuguese', p_query_text)
-      and (p_source_kind is null or s.kind = p_source_kind) and s.status = 'ready'
-    order by s desc
+      and (p_source_kind is null or src.kind = p_source_kind) and src.status = 'ready'
+    order by sc desc
     limit p_match_count * 3
   ), merged as (
-    select id, sum(s) as score from (
-      select id, s from vec
+    select id, sum(sc) as score from (
+      select id, sc from vec
       union all
-      select id, s * 0.5 from txt
+      select id, sc * 0.5 from txt
     ) u group by id
   )
   select i.id, i.kind, i.title, i.content, i.data, m.score
