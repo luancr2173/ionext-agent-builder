@@ -13,7 +13,7 @@ const plan: AgentPlan = {
   warnings: [],
 };
 
-const credentials = { openai: "1", postgres: "2", evolution: "3", googleCalendar: "4", jina: "5" };
+const credentials = { openrouter: "1", gemini: "6", postgres: "2", evolution: "3", googleCalendar: "4", jina: "5" };
 
 function build(capabilities: string[], extra: Record<string, unknown> = {}) {
   const config = agentConfigSchema.parse({
@@ -28,7 +28,6 @@ function build(capabilities: string[], extra: Record<string, unknown> = {}) {
     agentKey: "abc123",
     plan,
     appUrl: "https://builder.ionext.com.br",
-    evolutionUrl: "https://evo.example.com",
     credentials,
     knowledgeCredentialId: "kc1",
     sources: { catalog: true, documents: true },
@@ -82,7 +81,7 @@ describe("assembleWorkflow", () => {
   it("falha claramente sem credencial", () => {
     const config = agentConfigSchema.parse({ identity: { agentName: "a", clientName: "b" }, capabilities: ["scheduling"], channel: { type: "whatsapp", evolutionInstance: "x" } });
     expect(() =>
-      assembleWorkflow({ config, agentKey: "k", plan, appUrl: "https://a", evolutionUrl: "https://e", credentials: { openai: "1", postgres: "2", evolution: "3" }, sources: { catalog: false, documents: false } }),
+      assembleWorkflow({ config, agentKey: "k", plan, appUrl: "https://a", credentials: { openrouter: "1", postgres: "2", evolution: "3" }, sources: { catalog: false, documents: false } }),
     ).toThrow(/Google Agenda/);
   });
 });

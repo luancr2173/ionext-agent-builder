@@ -54,8 +54,10 @@ Interface (Next.js) ──► Backend (rotas /api, Vercel)
 1. Rode `supabase/migrations/0001_init.sql` no SQL Editor do Supabase.
 2. Rode `n8n/setup.sql` no Postgres usado pelo n8n (o mesmo da Julia).
 3. Crie seu usuário em Supabase → Authentication → Users.
-4. Preencha as variáveis de `.env.example` na Vercel. Os ids de credenciais são os das credenciais que a Julia já usa no n8n.
-5. Se a versão do seu n8n recusar algum nó, ajuste `src/lib/n8n/versions.ts`.
+4. Preencha as variáveis de `.env.example` na Vercel. Os ids de credenciais já vêm preenchidos com os da Julia (OpenRouter, Gemini, Postgres, Evolution e Google Agenda).
+5. Os tipos e versões dos nós foram alinhados com o workflow ativo da Julia e validados no seu n8n em 08/12/2026 (`src/lib/n8n/versions.ts`).
+
+**Stack dos agentes (igual à Julia):** LLM via OpenRouter, transcrição com Gemini, envio pelo nó Evolution API. As chamadas diretas à Evolution usam o `server_url` e a `apikey` que chegam no próprio webhook, então nenhuma chave fica gravada no workflow.
 
 ## Desenvolvimento
 

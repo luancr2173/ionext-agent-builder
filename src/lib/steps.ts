@@ -25,7 +25,7 @@ export function previewArchitecture(config: AgentConfig, sources: { catalog: boo
   if (c.has("scheduling")) tools.push("Verificar_Disponibilidade", "Agendar_Reuniao");
   if (c.has("human_handoff")) tools.push("Transferir_Para_Humano", ...(config.channel.handoffNumber ? ["Avisar_Equipe"] : []));
   if (c.has("send_media")) tools.push("Enviar_Arquivo");
-  const support = ["Modelo OpenAI", ...(c.has("memory") ? ["Memória da conversa (Postgres)"] : [])];
+  const support = ["Modelo (OpenRouter)", ...(c.has("memory") ? ["Memória da conversa (Postgres)"] : [])];
   const extra = c.has("followup") ? ["Follow-up a cada hora (até " + config.followup.maxAttempts + " tentativas)"] : [];
   return { flow, tools, support, extra };
 }

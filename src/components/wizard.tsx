@@ -50,7 +50,6 @@ export function Wizard({ initial, agentId: initialId, deployed, initialStep = 0 
       const st = integrations.status;
       if (!st.n8n) p.push("n8n não conectado (N8N_API_URL / N8N_API_KEY).");
       if (!st.claude) p.push("Claude não conectado (ANTHROPIC_API_KEY).");
-      if (!st.evolutionUrl) p.push("EVOLUTION_API_URL não configurada.");
       for (const k of requiredCredentials(config)) if (!st.credentials[k]) p.push(`Credencial do n8n faltando: ${CREDENTIALS[k].label}.`);
     }
     return p;
@@ -292,9 +291,9 @@ export function Wizard({ initial, agentId: initialId, deployed, initialStep = 0 
                 <Input placeholder="5561999999999" value={config.channel.handoffNumber} onChange={(e) => set("channel", { handoffNumber: e.target.value.replace(/[^\d]/g, "") })} disabled={!config.capabilities.includes("human_handoff")} />
               </div>
               <div>
-                <Label>Modelo de linguagem (OpenAI)</Label>
+                <Label hint="Via OpenRouter, como a Julia">Modelo de linguagem</Label>
                 <select className="h-9 w-full rounded-lg border border-line bg-elev px-3 text-sm" value={config.model.name} onChange={(e) => set("model", { name: e.target.value })}>
-                  {["gpt-4.1-mini", "gpt-4.1", "gpt-4o-mini", "gpt-4o"].map((m) => <option key={m}>{m}</option>)}
+                  {["google/gemini-3.5-flash-lite", "google/gemini-3.5-flash", "openai/gpt-5.4-mini", "anthropic/claude-haiku-5-5"].map((m) => <option key={m}>{m}</option>)}
                 </select>
               </div>
               <div>
@@ -359,7 +358,7 @@ export function Wizard({ initial, agentId: initialId, deployed, initialStep = 0 
               <Card className="mt-4 border-warn/40 p-5">
                 <p className="flex items-center gap-2 text-sm font-medium text-warn"><AlertTriangle className="size-4" />Resolva antes de construir</p>
                 <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-muted">{problems.map((p) => <li key={p}>{p}</li>)}</ul>
-                {problems.some((p) => p.includes("n8n") || p.includes("Claude") || p.includes("EVOLUTION")) && (
+                {problems.some((p) => p.includes("n8n") || p.includes("Claude")) && (
                   <Link href="/integrations" className="mt-3 inline-block text-sm text-accent hover:underline">Ver integrações</Link>
                 )}
               </Card>

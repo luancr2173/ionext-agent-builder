@@ -49,14 +49,13 @@ export default function IntegrationsPage() {
         </Group>
         <Group title="n8n e WhatsApp">
           <Item ok={s.n8n} label="API do n8n" env="N8N_API_URL · N8N_API_KEY (Settings → n8n API)" />
-          <Item ok={s.evolutionUrl} label="Evolution API" env="EVOLUTION_API_URL" />
-          <Item ok={s.evolutionWebhookSetup} label="Configurar webhook automaticamente" env="EVOLUTION_API_KEY — sem ela o webhook é apontado manualmente" optional />
+          <Item ok={s.evolutionWebhookSetup} label="Apontar o webhook da instância automaticamente" env="EVOLUTION_API_URL · EVOLUTION_API_KEY — sem elas o endereço do webhook aparece no fim da implantação para você colar na Evolution" optional />
         </Group>
         <Group title="Credenciais no n8n (ids)" className="md:col-span-2">
           <p className="mb-3 text-xs text-muted">Use as mesmas credenciais da Julia: no n8n, abra a credencial e copie o id da URL (/home/credentials/<b>ID</b>).</p>
           <div className="grid gap-x-6 md:grid-cols-2">
             {(Object.keys(CREDENTIALS) as CredentialKey[]).map((k) => (
-              <Item key={k} ok={s.credentials[k]} label={CREDENTIALS[k].label} env={`${CREDENTIALS[k].env} — ${CREDENTIALS[k].help}`} optional={k === "googleCalendar" || k === "jina"} />
+              <Item key={k} ok={s.credentials[k]} label={CREDENTIALS[k].label} env={`${CREDENTIALS[k].env} — ${CREDENTIALS[k].help}`} optional={k === "googleCalendar" || k === "jina" || k === "gemini"} />
             ))}
           </div>
         </Group>

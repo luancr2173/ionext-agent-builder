@@ -21,7 +21,6 @@ export type AssembleInput = {
   agentKey: string;
   plan: AgentPlan;
   appUrl: string;
-  evolutionUrl: string;
   /** ids de credenciais existentes no n8n */
   credentials: Partial<Record<CredentialKey, string>>;
   /** credencial criada para a tool de conhecimento (token do agente) */
@@ -77,31 +76,46 @@ function safeText(s: string) {
   return s.replace(/\{\{/g, "{ {").replace(/\}\}/g, "} }");
 }
 
-function evolutionHttp(
-  input: AssembleInput,
-  name: string,
-  path: string,
-  jsonBody: string,
-  extra: Partial<N8nNode> = {},
-): Omit<N8nNode, "id" | "position"> {
+const WEBHOOK = "Mensagem recebida (Evolution)";
+const BODY = `$('${WEBHOOK}').first().json.body`;
+
+/**
+ * Chamada direta à Evolution usando server_url, instance e apikey que chegam no
+ * próprio webhook (mesmo padrão da Julia): nenhuma chave fica gravada no workflow.
+ */
+function evolutionHttp(name: string, path: string, jsonBody: string, extra: Partial<N8nNode> = {}): Omit<N8nNode, "id" | "position"> {
   return {
     name,
     type: NODE.http.type,
     typeVersion: NODE.http.v,
     parameters: {
       method: "POST",
-      url: `${input.evolutionUrl}/${path}/${input.config.channel.evolutionInstance}`,
-      authentication: "genericCredentialType",
-      genericAuthType: "httpHeaderAuth",
+      url: `={{ ${BODY}.server_url }}/${path}/{{ ${BODY}.instance }}`,
+      sendHeaders: true,
+      headerParameters: { parameters: [{ name: "apikey", value: `={{ ${BODY}.apikey }}` }] },
       sendBody: true,
       specifyBody: "json",
       jsonBody,
-      options: {},
+      options: { timeout: 15000 },
     },
-    credentials: { httpHeaderAuth: cred(input, "evolution") },
     retryOnFail: true,
     maxTries: 3,
     waitBetweenTries: 1500,
+    ...extra,
+  };
+}
+
+/** Envio de texto pelo nó Evolution API (credencial da Julia) */
+function evolutionSend(input: AssembleInput, name: string, instance: string, remoteJid: string, text: string, extra: Partial<N8nNode> = {}): Omit<N8nNode, "id" | "position"> {
+  return {
+    name,
+    type: NODE.evolution.type,
+    typeVersion: NODE.evolution.v,
+    credentials: { evolutionApi: cred(input, "evolution") },
+    parameters: { resource: "messages-api", operation: "send-text", instanceName: instance, remoteJid, messageText: text, options_message: {} },
+    retryOnFail: true,
+    maxTries: 3,
+    waitBetweenTries: 2000,
     ...extra,
   };
 }
@@ -117,11 +131,10 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
   const usesLeads = has("followup") || has("human_handoff");
 
   if (!config.channel.evolutionInstance) throw new Error("Informe a instância da Evolution API no canal de atendimento.");
-  if (!input.evolutionUrl) throw new Error("EVOLUTION_API_URL não configurada.");
 
   // 1. Entrada
   const webhook = g.add({
-    name: "Mensagem recebida (Evolution)",
+    name: WEBHOOK,
     type: NODE.webhook.type,
     typeVersion: NODE.webhook.v,
     webhookId: randomUUID(),
@@ -141,7 +154,7 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
         "const m = d.message ?? {};",
         "const text = m.conversation ?? m.extendedTextMessage?.text ?? m.imageMessage?.caption ?? m.videoMessage?.caption ?? m.documentMessage?.caption ?? m.buttonsResponseMessage?.selectedDisplayText ?? m.listResponseMessage?.title ?? '';",
         "const isAudio = !!m.audioMessage;",
-        "const jid = key.remoteJid ?? '';",
+        "const jid = String(key.remoteJid ?? '').replace(/:\\d+(?=@)/, '');",
         `const autoReply = ${has("bot_guard") ? "/(mensagem autom[aá]tica|resposta autom[aá]tica|assistente virtual|sou um rob[oô]|hor[aá]rio de atendimento|n[aã]o responda|digite (o )?n[uú]mero|escolha uma op[cç][aã]o)/i.test(text)" : "false"};`,
         "return [{ json: {",
         "  event: body.event ?? '',",
@@ -206,7 +219,7 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
     });
     g.link(cursor, isAudio);
     const download = g.add(
-      evolutionHttp(input, "Baixar áudio (Evolution)", "chat/getBase64FromMediaMessage",
+      evolutionHttp("Baixar áudio (Evolution)", "chat/getBase64FromMediaMessage",
         `={{ JSON.stringify({ message: { key: { id: ${MSG}.messageId } }, convertToMp4: false }) }}`),
       1,
     );
@@ -218,12 +231,19 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
     }, 1);
     const transcribe = g.add({
       name: "Transcrever áudio",
-      type: NODE.openAi.type,
-      typeVersion: NODE.openAi.v,
-      credentials: { openAiApi: cred(input, "openai") },
-      parameters: { resource: "audio", operation: "transcribe", options: { language: languageCode(config.identity.language) } },
+      type: NODE.gemini.type,
+      typeVersion: NODE.gemini.v,
+      credentials: { googlePalmApi: cred(input, "gemini") },
+      parameters: {
+        resource: "audio",
+        operation: "transcribe",
+        modelId: { __rl: true, value: "models/gemini-3.5-flash-lite", mode: "list", cachedResultName: "models/gemini-3.5-flash-lite" },
+        inputType: "binary",
+        options: {},
+      },
       retryOnFail: true,
       maxTries: 2,
+      onError: "continueRegularOutput",
     }, 1);
     g.link(isAudio, download, "main", 0);
     g.chain(download, toFile, transcribe);
@@ -234,7 +254,7 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
 
   // 4. Buffer (pausa de 7 segundos para agrupar mensagens picadas)
   const messageText = has("audio_transcription")
-    ? `${MSG}.isAudio ? ('[áudio transcrito] ' + ($('Transcrever áudio').isExecuted ? $('Transcrever áudio').first().json.text : '')) : ${MSG}.text`
+    ? `${MSG}.isAudio ? ('[áudio transcrito] ' + (($('Transcrever áudio').isExecuted ? ($('Transcrever áudio').first().json.content?.parts?.[0]?.text ?? $('Transcrever áudio').first().json.text ?? '') : '').trim() || 'o cliente enviou um áudio que não foi possível entender')) : ${MSG}.text`
     : `${MSG}.text`;
   const leadUpsert = usesLeads
     ? ` insert into ${TABLES.leads} (agent_key, jid, name, last_inbound_at, followups) values ($1, $2, $5, now(), 0)
@@ -263,7 +283,7 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
     type: NODE.wait.type,
     typeVersion: NODE.wait.v,
     webhookId: randomUUID(),
-    parameters: { amount: 7, unit: "seconds" },
+    parameters: { amount: 7 },
   });
   const fetch = g.add({
     name: "Busca mensagens do usuário",
@@ -304,7 +324,7 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
     },
   });
   const typing = g.add(
-    evolutionHttp(input, "Digitando… (Evolution)", "chat/sendPresence",
+    evolutionHttp("Digitando… (Evolution)", "chat/sendPresence",
       `={{ JSON.stringify({ number: ${MSG}.phone, presence: 'composing', delay: 3000 }) }}`,
       { onError: "continueRegularOutput" }),
   );
@@ -342,14 +362,11 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
   };
 
   sub({
-    name: "Modelo OpenAI",
-    type: NODE.openAiChat.type,
-    typeVersion: NODE.openAiChat.v,
-    credentials: { openAiApi: cred(input, "openai") },
-    parameters: {
-      model: { __rl: true, value: config.model.name, mode: "list" },
-      options: { temperature: config.model.temperature },
-    },
+    name: "Modelo (OpenRouter)",
+    type: NODE.chatModel.type,
+    typeVersion: NODE.chatModel.v,
+    credentials: { openRouterApi: cred(input, "openrouter") },
+    parameters: { model: config.model.name, options: { temperature: config.model.temperature } },
   }, "ai_languageModel");
 
   if (has("memory")) {
@@ -486,13 +503,12 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
         name: "Avisar_Equipe",
         type: NODE.httpTool.type,
         typeVersion: NODE.httpTool.v,
-        credentials: { httpHeaderAuth: cred(input, "evolution") },
         parameters: {
           toolDescription: desc("Avisar_Equipe", "Avisa a equipe no WhatsApp que um contato precisa de atendimento humano. Use logo depois de Transferir_Para_Humano."),
           method: "POST",
-          url: `${input.evolutionUrl}/message/sendText/${config.channel.evolutionInstance}`,
-          authentication: "genericCredentialType",
-          genericAuthType: "httpHeaderAuth",
+          url: `={{ ${BODY}.server_url }}/message/sendText/{{ ${BODY}.instance }}`,
+          sendHeaders: true,
+          headerParameters: { parameters: [{ name: "apikey", value: `={{ ${BODY}.apikey }}` }] },
           sendBody: true,
           specifyBody: "json",
           jsonBody: `={{ JSON.stringify({ number: '${config.channel.handoffNumber.replace(/\D/g, "")}', text: ${JSON.stringify(safeText(plan.handoffNotice || "Atendimento humano solicitado"))} + '\\nContato: ' + ${MSG}.name + ' (' + ${MSG}.phone + ')\\nResumo: ' + $fromAI('resumo', 'Resumo curto do que o cliente precisa', 'string') }) }}`,
@@ -507,13 +523,12 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
       name: "Enviar_Arquivo",
       type: NODE.httpTool.type,
       typeVersion: NODE.httpTool.v,
-      credentials: { httpHeaderAuth: cred(input, "evolution") },
       parameters: {
         toolDescription: desc("Enviar_Arquivo", "Envia uma imagem ou arquivo (PDF, catálogo, foto de produto) ao cliente pelo WhatsApp, a partir de uma URL pública."),
         method: "POST",
-        url: `${input.evolutionUrl}/message/sendMedia/${config.channel.evolutionInstance}`,
-        authentication: "genericCredentialType",
-        genericAuthType: "httpHeaderAuth",
+        url: `={{ ${BODY}.server_url }}/message/sendMedia/{{ ${BODY}.instance }}`,
+        sendHeaders: true,
+        headerParameters: { parameters: [{ name: "apikey", value: `={{ ${BODY}.apikey }}` }] },
         sendBody: true,
         specifyBody: "json",
         jsonBody: `={{ JSON.stringify({ number: ${MSG}.phone, mediatype: $fromAI('tipo', 'image ou document', 'string'), media: $fromAI('url', 'URL pública do arquivo', 'string'), fileName: $fromAI('nome_arquivo', 'Nome do arquivo com extensão', 'string'), caption: $fromAI('legenda', 'Legenda curta', 'string') }) }}`,
@@ -538,16 +553,14 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
     },
   });
   const send = g.add(
-    evolutionHttp(input, "Envia resposta (Evolution)", "message/sendText",
-      `={{ JSON.stringify({ number: ${MSG}.phone, text: $json.text, delay: Math.min(1200 + $json.text.length * 25, 4000) }) }}`),
+    evolutionSend(input, "Envia resposta (Evolution)", `={{ ${BODY}.instance }}`, `={{ ${MSG}.jid }}`, "={{ $json.text }}"),
   );
   g.chain(agent, split, send);
 
   // erro no agente: resposta segura para o cliente não ficar sem retorno
   const fallback = g.add(
-    evolutionHttp(input, "Resposta de contingência", "message/sendText",
-      `={{ JSON.stringify({ number: ${MSG}.phone, text: 'Desculpe, tive um problema para responder agora. Já já te retorno por aqui.' }) }}`,
-      { onError: "continueRegularOutput" }),
+    evolutionSend(input, "Resposta de contingência", `={{ ${BODY}.instance }}`, `={{ ${MSG}.jid }}`,
+      "Desculpe, tive um problema para responder agora. Já já te retorno por aqui.", { onError: "continueRegularOutput" }),
     0,
   );
   fallback.position = [agent.position[0] + 240, -200];
@@ -617,8 +630,7 @@ limit 50;`,
       },
     });
     const sendFu = g.add({
-      ...evolutionHttp(input, "FOLLOWUP: envia", "message/sendText",
-        "={{ JSON.stringify({ number: $json.phone, text: $json.text }) }}", { onError: "continueRegularOutput" }),
+      ...evolutionSend(input, "FOLLOWUP: envia", config.channel.evolutionInstance, "={{ $json.jid }}", "={{ $json.text }}", { onError: "continueRegularOutput" }),
       position: [720, y],
     });
     const updateFu = g.add({
@@ -676,9 +688,9 @@ export function patchSystemPrompt(workflow: N8nWorkflow, oldAgentNodeName: strin
   opts.systemMessage = "=" + safeText(plan.systemPrompt) + ctx;
   agent.parameters.options = opts;
   // temperatura/modelo também são ajustes leves
-  const model = fresh.nodes.find((n) => n.type === NODE.openAiChat.type);
+  const model = fresh.nodes.find((n) => n.type === NODE.chatModel.type);
   if (model) {
-    model.parameters.model = { __rl: true, value: config.model.name, mode: "list" };
+    model.parameters.model = config.model.name;
     model.parameters.options = { ...(model.parameters.options as object), temperature: config.model.temperature };
   }
   return fresh;

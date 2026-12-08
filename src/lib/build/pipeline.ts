@@ -65,7 +65,6 @@ export async function runBuild(buildId: string) {
     const missing = requiredCredentials(config).filter((k) => !env.credentialId(k));
     if (missing.length) throw new Error(`Conecte no n8n e informe o id das credenciais: ${missing.map((k) => `${CREDENTIALS[k].label} (${CREDENTIALS[k].env})`).join("; ")}`);
     if (!env.n8nUrl() || !env.n8nKey()) throw new Error("Defina N8N_API_URL e N8N_API_KEY.");
-    if (!env.evolutionUrl()) throw new Error("Defina EVOLUTION_API_URL.");
     await log("preparing", `Materiais prontos: ${catalog.length} catálogo(s), ${docs.length} documento(s).`);
 
     const h = hashes(config, ready.map((s) => s.kind));
@@ -125,7 +124,6 @@ export async function runBuild(buildId: string) {
         agentKey: agent.agent_key,
         plan,
         appUrl: env.appUrl(),
-        evolutionUrl: env.evolutionUrl()!,
         credentials: creds,
         knowledgeCredentialId,
         sources: { catalog: catalog.length > 0, documents: docs.length > 0 },

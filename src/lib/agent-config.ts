@@ -5,12 +5,13 @@ import { z } from "zod";
  * em src/lib/n8n/assemble.ts — nada aqui é decorativo. O que ainda não tem
  * implementação aparece como "em breve" e não pode ser selecionado.
  */
-export type CredentialKey = "openai" | "postgres" | "evolution" | "googleCalendar" | "jina";
+export type CredentialKey = "openrouter" | "gemini" | "postgres" | "evolution" | "googleCalendar" | "jina";
 
 export const CREDENTIALS: Record<CredentialKey, { label: string; env: string; n8nType: string; help: string }> = {
-  openai: { label: "OpenAI (modelo de linguagem)", env: "N8N_CRED_OPENAI_ID", n8nType: "openAiApi", help: "Credencial OpenAI já cadastrada no seu n8n (a mesma da Julia)." },
+  openrouter: { label: "OpenRouter (modelo de linguagem)", env: "N8N_CRED_OPENROUTER_ID", n8nType: "openRouterApi", help: "A mesma credencial OpenRouter da Julia." },
+  gemini: { label: "Google Gemini (transcrição de áudio)", env: "N8N_CRED_GEMINI_ID", n8nType: "googlePalmApi", help: "A mesma credencial Gemini que a Julia usa para transcrever áudios." },
   postgres: { label: "Postgres (memória e buffer de mensagens)", env: "N8N_CRED_POSTGRES_ID", n8nType: "postgres", help: "Banco usado pela Julia para agrupar mensagens e guardar o histórico." },
-  evolution: { label: "Evolution API (WhatsApp)", env: "N8N_CRED_EVOLUTION_ID", n8nType: "httpHeaderAuth", help: "Credencial Header Auth com o cabeçalho apikey da Evolution." },
+  evolution: { label: "Evolution API (WhatsApp)", env: "N8N_CRED_EVOLUTION_ID", n8nType: "evolutionApi", help: "Credencial do nó Evolution API usada pela Julia para enviar mensagens." },
   googleCalendar: { label: "Google Agenda", env: "N8N_CRED_GOOGLE_CALENDAR_ID", n8nType: "googleCalendarOAuth2Api", help: "Credencial OAuth do Google Agenda usada para marcar reuniões." },
   jina: { label: "Jina (busca na internet)", env: "N8N_CRED_JINA_ID", n8nType: "httpHeaderAuth", help: "Header Auth com Authorization: Bearer <chave Jina>." },
 };
@@ -51,12 +52,12 @@ export const CAPABILITIES: Capability[] = [
   { id: "website_lookup", label: "Consulta ao site", description: "Lê o site do cliente em tempo real, como a tool Consultar_Site da Julia.", group: "conhecimento", available: true, requires: [], needsSource: ["website"] },
   { id: "web_search", label: "Pesquisa na internet", description: "Pesquisa na web quando a resposta não está nas fontes do cliente.", group: "conhecimento", available: true, requires: ["jina"] },
   { id: "memory", label: "Memória de conversas", description: "Guarda o histórico de cada contato no Postgres.", group: "atendimento", available: true, requires: ["postgres"], default: true },
-  { id: "audio_transcription", label: "Transcrição de áudios", description: "Transcreve áudios do WhatsApp antes de responder.", group: "atendimento", available: true, requires: ["openai", "evolution"], default: true },
+  { id: "audio_transcription", label: "Transcrição de áudios", description: "Transcreve áudios do WhatsApp antes de responder.", group: "atendimento", available: true, requires: ["gemini"], default: true },
   { id: "bot_guard", label: "Proteção contra robôs", description: "Ignora respostas automáticas e outros bots, como o “É bot do outro lado?” da Julia.", group: "atendimento", available: true, requires: [], default: true },
-  { id: "human_handoff", label: "Transferência para humano", description: "Pausa o agente para o contato e avisa a equipe.", group: "atendimento", available: true, requires: ["postgres", "evolution"] },
+  { id: "human_handoff", label: "Transferência para humano", description: "Pausa o agente para o contato e avisa a equipe.", group: "atendimento", available: true, requires: ["postgres"] },
   { id: "followup", label: "Follow-up automático", description: "Retoma contatos que pararam de responder, com limite de tentativas.", group: "operacao", available: true, requires: ["postgres", "evolution"] },
   { id: "scheduling", label: "Agendamento de reuniões", description: "Verifica horários livres e marca eventos no Google Agenda.", group: "operacao", available: true, requires: ["googleCalendar"] },
-  { id: "send_media", label: "Envio de imagens e arquivos", description: "Envia imagens, PDFs e outros arquivos por URL no WhatsApp.", group: "operacao", available: true, requires: ["evolution"] },
+  { id: "send_media", label: "Envio de imagens e arquivos", description: "Envia imagens, PDFs e outros arquivos por URL no WhatsApp.", group: "operacao", available: true, requires: [] },
   { id: "stock_lookup", label: "Consulta de estoque", description: "Depende de uma fonte de estoque (planilha, banco ou ERP).", group: "integracoes", available: false, requires: [] },
   { id: "database_query", label: "Consulta a banco de dados", description: "Consultas somente leitura ao banco do cliente.", group: "integracoes", available: false, requires: [] },
   { id: "crm", label: "Integração com CRM", description: "Cria e atualiza leads no CRM da IONEXT.", group: "integracoes", available: false, requires: [] },
@@ -65,7 +66,7 @@ export const CAPABILITIES: Capability[] = [
 ];
 
 export const CORE_REQUIREMENTS: Record<string, CredentialKey[]> = {
-  whatsapp: ["openai", "postgres", "evolution"],
+  whatsapp: ["openrouter", "postgres", "evolution"],
 };
 
 export const CHANNELS = [
@@ -102,9 +103,9 @@ export const agentConfigSchema = z.object({
     maxAttempts: z.number().int().min(1).max(5).default(2),
   }).default({ afterHours: 24, maxAttempts: 2 }),
   model: z.object({
-    name: z.string().default("gpt-4.1-mini"),
+    name: z.string().default("google/gemini-3.5-flash-lite"),
     temperature: z.number().min(0).max(1).default(0.4),
-  }).default({ name: "gpt-4.1-mini", temperature: 0.4 }),
+  }).default({ name: "google/gemini-3.5-flash-lite", temperature: 0.4 }),
 });
 
 export type AgentConfig = z.infer<typeof agentConfigSchema>;

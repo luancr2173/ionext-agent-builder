@@ -56,7 +56,7 @@ export function validateWorkflow(wf: N8nWorkflow): ValidationResult {
   }
 
   // nós soltos (exceto gatilhos e sub-nós de IA, que só têm saída)
-  const subTypes = new Set<string>([NODE.openAiChat.type, NODE.memoryPostgres.type, NODE.httpTool.type, NODE.postgresTool.type, NODE.googleCalendarTool.type]);
+  const subTypes = new Set<string>([NODE.chatModel.type, NODE.memoryPostgres.type, NODE.httpTool.type, NODE.postgresTool.type, NODE.googleCalendarTool.type]);
   for (const n of wf.nodes) {
     if (triggers.includes(n) || subTypes.has(n.type)) continue;
     if (!incoming.get(n.name)) warnings.push(`Nó sem entrada: ${n.name}`);
@@ -65,6 +65,6 @@ export function validateWorkflow(wf: N8nWorkflow): ValidationResult {
   const json = JSON.stringify(wf);
   for (const [re, label] of SECRET_PATTERNS) if (re.test(json)) errors.push(`Segredo exposto no workflow: ${label}`);
 
-  const tools = wf.nodes.filter((n) => subTypes.has(n.type) && n.type !== NODE.openAiChat.type && n.type !== NODE.memoryPostgres.type).length;
+  const tools = wf.nodes.filter((n) => subTypes.has(n.type) && n.type !== NODE.chatModel.type && n.type !== NODE.memoryPostgres.type).length;
   return { ok: errors.length === 0, errors, warnings, stats: { nodes: wf.nodes.length, tools } };
 }
