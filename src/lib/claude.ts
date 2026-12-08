@@ -32,6 +32,19 @@ async function callTool<T>(o: CallOpts): Promise<T | null> {
     return block && block.type === "tool_use" ? (block.input as T) : null;
   }
   if (openrouterKey) {
+    try {
+      return await callOpenRouter<T>(o, openrouterKey);
+    } catch (e) {
+      if ((e as { status?: number }).status === 402)
+        throw new Error("Sem saldo suficiente no OpenRouter para esta etapa. Adicione créditos em openrouter.ai/settings/credits e tente de novo.");
+      throw e;
+    }
+  }
+  throw new Error("Configure ANTHROPIC_API_KEY ou OPENROUTER_API_KEY para o engenheiro de agentes.");
+}
+
+async function callOpenRouter<T>(o: CallOpts, openrouterKey: string): Promise<T | null> {
+  {
     const client = new OpenAI({
       apiKey: openrouterKey,
       baseURL: "https://openrouter.ai/api/v1",
@@ -58,7 +71,6 @@ async function callTool<T>(o: CallOpts): Promise<T | null> {
       throw new Error("O modelo devolveu um JSON inválido.");
     }
   }
-  throw new Error("Configure ANTHROPIC_API_KEY ou OPENROUTER_API_KEY para o engenheiro de agentes.");
 }
 
 export function engineerModel() {
