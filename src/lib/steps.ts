@@ -13,7 +13,7 @@ export const BUILD_STEPS = [
 /** Prévia da arquitetura (mesma lógica de src/lib/n8n/assemble.ts), para a tela de revisão */
 export function previewArchitecture(config: AgentConfig, sources: { catalog: boolean; documents: boolean }) {
   const c = new Set(config.capabilities);
-  const flow: string[] = ["Mensagem recebida (Evolution)", "Dados da mensagem", c.has("bot_guard") ? "Deve responder? (não é bot)" : "Deve responder?"];
+  const flow: string[] = ["Mensagem recebida (Evolution)", "Dados da mensagem", c.has("bot_guard") ? "Deve responder? (não é bot)" : "Deve responder?", "Prepara tabelas"];
   if (c.has("human_handoff")) flow.push("Atendimento pausado?");
   if (c.has("audio_transcription")) flow.push("É áudio? → Baixar, converter e transcrever");
   flow.push("Buffer + pausa de 7 s + agrupa mensagens", "Digitando… (Evolution)", `Agente ${config.identity.agentName || ""}`.trim(), "Divide resposta", "Envia resposta (Evolution)");

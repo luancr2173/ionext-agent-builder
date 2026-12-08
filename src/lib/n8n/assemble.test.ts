@@ -41,7 +41,7 @@ describe("assembleWorkflow", () => {
     expect(v.errors).toEqual([]);
     expect(wf.nodes.some((n) => n.name === "Consultar_Catalogo")).toBe(false);
     expect(wf.nodes.some((n) => n.type.includes("scheduleTrigger"))).toBe(false);
-    expect(wf.nodes.length).toBeLessThanOrEqual(14);
+    expect(wf.nodes.length).toBeLessThanOrEqual(15);
   });
 
   it("cenário loja de suplementos: catálogo + whatsapp", () => {

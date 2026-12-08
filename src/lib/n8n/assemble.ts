@@ -182,7 +182,27 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
   });
   g.chain(webhook, parse, shouldReply);
 
-  let cursor: N8nNode = shouldReply;
+  // Garante as tabelas compartilhadas (idempotente): nenhum setup manual no Postgres
+  const ensureTables = g.add({
+    name: "Prepara tabelas",
+    type: NODE.postgres.type,
+    typeVersion: NODE.postgres.v,
+    credentials: pg(),
+    executeOnce: true,
+    alwaysOutputData: true,
+    parameters: {
+      operation: "executeQuery",
+      query: [
+        `create table if not exists ${TABLES.buffer} (id bigserial primary key, agent_key text not null, jid text not null, message_id text not null, content text, created_at timestamptz not null default now());`,
+        `create index if not exists ${TABLES.buffer}_idx on ${TABLES.buffer}(agent_key, jid, created_at);`,
+        `create table if not exists ${TABLES.leads} (agent_key text not null, jid text not null, name text, last_inbound_at timestamptz, last_outbound_at timestamptz, followups int not null default 0, paused_until timestamptz, primary key (agent_key, jid));`,
+      ].join("\n"),
+      options: {},
+    },
+  });
+  g.link(shouldReply, ensureTables);
+
+  let cursor: N8nNode = ensureTables;
 
   // 2. Atendimento humano: agente pausado para o contato?
   if (has("human_handoff")) {
