@@ -22,6 +22,8 @@ export async function POST(req: Request, { params }: Ctx) {
     if (!agent) throw new HttpError(404, "Agente não encontrado");
 
     const admin = supabaseAdmin();
+    await admin.from("builds").update({ status: "error", error: "Substituída por uma nova construção", finished_at: new Date().toISOString() })
+      .eq("agent_id", id).eq("status", "awaiting_engineer");
     const since = new Date(Date.now() - 10 * 60_000).toISOString();
     const { data: running } = await admin.from("builds").select("id").eq("agent_id", id).not("status", "in", "(deployed,error)").gte("created_at", since).limit(1);
     if (running?.length) throw new HttpError(409, "Já existe uma construção em andamento para este agente.");

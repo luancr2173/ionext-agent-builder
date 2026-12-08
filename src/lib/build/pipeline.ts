@@ -3,11 +3,11 @@ import { createHash, randomBytes } from "node:crypto";
 import { supabaseAdmin } from "../supabase/server";
 import { env } from "../env";
 import { agentConfigSchema, CREDENTIALS, requiredCredentials, type AgentConfig, type CredentialKey } from "../agent-config";
-import { engineerModel, planAgent } from "../claude";
+import { engineerModel, normalizePlan, planAgent, planPrompt, PLAN_SCHEMA, PLAN_SYSTEM } from "../claude";
 import { assembleWorkflow, patchSystemPrompt } from "../n8n/assemble";
 import { validateWorkflow } from "../n8n/validate";
 import { n8n, N8nError } from "../n8n/client";
-import type { N8nWorkflow } from "../n8n/types";
+import type { AgentPlan, N8nWorkflow } from "../n8n/types";
 
 
 export const sha = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex").slice(0, 16);
@@ -89,12 +89,23 @@ export async function runBuild(buildId: string) {
       catalogSummary = `${productStats.products} produtos (${productStats.withPrice} com preço). Categorias: ${cats.join(", ") || "não identificadas"}. Exemplos: ${(sample ?? []).slice(0, 12).map((s) => s.title).join("; ")}.`;
     }
     const toolNames = toolNamesFor(config, { catalog: catalog.length > 0, documents: docs.length > 0 });
-    await log("analyzing", `Claude projetando o agente (${engineerModel()})…`, "info", { toolNames });
-    const plan = await planAgent(config, {
-      toolNames,
-      catalogSummary,
-      documentsSummary: docs.length ? docs.map((d) => d.name).join(", ") : undefined,
-    });
+    const planCtx = { toolNames, catalogSummary, documentsSummary: docs.length ? docs.map((d) => d.name).join(", ") : undefined };
+    let plan: AgentPlan;
+    if (build.plan) {
+      plan = normalizePlan(build.plan as Partial<AgentPlan>);
+      await log("analyzing", "Plano recebido do Claude (chat). Continuando a construção.");
+    } else if (env.engineerMode() === "claude_chat") {
+      // Modo assinatura: o pedido fica salvo e o Claude do chat escreve o plano em builds.plan.
+      await db.from("builds").update({
+        status: "awaiting_engineer",
+        plan_request: { system: PLAN_SYSTEM, user: planPrompt(config, planCtx), schema: PLAN_SCHEMA, toolNames, agentName: config.identity.agentName, clientName: config.identity.clientName },
+      }).eq("id", buildId);
+      await log("analyzing", "Aguardando o Claude: no chat do Claude, peça “constrói os agentes pendentes do Agent Builder”. A construção continua sozinha quando o plano chegar.", "warn");
+      return;
+    } else {
+      await log("analyzing", `Claude projetando o agente (${engineerModel()})…`, "info", { toolNames });
+      plan = await planAgent(config, planCtx);
+    }
     for (const n of plan.architectureNotes) await log("analyzing", n);
     for (const w of plan.warnings) await log("analyzing", w, "warn");
     await db.from("builds").update({ plan }).eq("id", buildId);

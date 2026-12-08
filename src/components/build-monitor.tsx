@@ -58,7 +58,8 @@ export function BuildMonitor({ buildId, onDone, silent }: { buildId: string; onD
   const status = build?.status ?? "queued";
   const failedStep = status === "error" ? [...logs].reverse().find((l) => l.step !== "error")?.step : null;
   const order = BUILD_STEPS.map((s) => s.id as string);
-  const currentIdx = status === "error" ? order.indexOf(failedStep ?? "preparing") : order.indexOf(status);
+  const currentIdx = status === "error" ? order.indexOf(failedStep ?? "preparing") : status === "awaiting_engineer" ? order.indexOf("analyzing") : order.indexOf(status);
+  const awaiting = status === "awaiting_engineer";
 
   return (
     <div className="grid gap-5 md:grid-cols-[260px_1fr]">
@@ -77,7 +78,7 @@ export function BuildMonitor({ buildId, onDone, silent }: { buildId: string; onD
               >
                 {done ? <Check className="size-3" /> : failed ? <AlertTriangle className="size-3" /> : active ? <Loader2 className="size-3 animate-spin" /> : <CircleDot className="size-2.5" />}
               </span>
-              <span className={cx(done || active ? "text-fg" : "text-faint", failed && "text-err")}>{failed ? "Erro na implantação" : s.label}</span>
+              <span className={cx(done || active ? "text-fg" : "text-faint", failed && "text-err")}>{failed ? "Erro na implantação" : active && awaiting ? "Aguardando o Claude (chat)" : s.label}</span>
             </li>
           );
         })}

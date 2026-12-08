@@ -3,6 +3,7 @@ import { extractText, getDocumentProxy } from "unpdf";
 import { supabaseAdmin } from "../supabase/server";
 import { extractCatalogFromPdf, extractCatalogItems, type ExtractedProduct } from "../claude";
 import { embed, toPgVector } from "../embeddings";
+import { env } from "../env";
 
 type Item = { kind: "product" | "chunk"; title: string | null; content: string; data: Record<string, unknown> };
 
@@ -115,7 +116,12 @@ export async function processSource(sourceId: string) {
     const items: Item[] = [];
     let mode = "texto";
 
-    if (source.kind === "catalog_pdf") {
+    if (source.kind === "catalog_pdf" && env.engineerMode() === "claude_chat") {
+      // Sem API paga: o catálogo é indexado por trechos (busca por texto/vetor continua funcionando).
+      mode = "trechos (sem estruturação de produtos — modo Claude do chat)";
+      if (text.replace(/\s/g, "").length < 200) throw new Error("PDF sem texto (escaneado). No modo Claude do chat, envie um PDF com texto selecionável.");
+      for (const c of chunkText(text, 1200, 150)) items.push({ kind: "chunk", title: null, content: c, data: {} });
+    } else if (source.kind === "catalog_pdf") {
       let results: { products: ExtractedProduct[]; generalInfo: string }[];
       if (text.replace(/\s/g, "").length < 200 && ext === "pdf") {
         mode = "pdf escaneado (leitura visual pelo Claude)";

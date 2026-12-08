@@ -167,3 +167,6 @@ create policy "upload own knowledge files" on storage.objects for insert to auth
   with check (bucket_id = 'knowledge' and (storage.foldername(name))[1] = auth.uid()::text);
 create policy "read own knowledge files" on storage.objects for select to authenticated
   using (bucket_id = 'knowledge' and (storage.foldername(name))[1] = auth.uid()::text);
+
+-- Modo "Claude do chat": o pedido de plano fica aqui enquanto o build espera
+alter table public.builds add column if not exists plan_request jsonb;

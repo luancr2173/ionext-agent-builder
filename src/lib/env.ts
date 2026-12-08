@@ -20,6 +20,9 @@ export const env = {
   anthropicKey: () => opt("ANTHROPIC_API_KEY"),
   anthropicModel: () => opt("ANTHROPIC_MODEL") ?? "claude-sonnet-5-5",
   openrouterKey: () => opt("OPENROUTER_API_KEY"),
+  /** claude_chat: o plano é feito pelo Claude no chat (assinatura), sem API paga */
+  engineerMode: (): "api" | "claude_chat" =>
+    opt("ENGINEER_MODE") === "claude_chat" || (!opt("ANTHROPIC_API_KEY") && !opt("OPENROUTER_API_KEY")) ? "claude_chat" : "api",
   openrouterModel: () => opt("OPENROUTER_MODEL") ?? "anthropic/claude-sonnet-4.6",
   openaiKey: () => opt("OPENAI_API_KEY"),
   embeddingModel: () => opt("OPENAI_EMBEDDING_MODEL") ?? "text-embedding-3-small",
@@ -35,7 +38,7 @@ export const env = {
 export function integrationStatus() {
   return {
     supabase: !!opt("NEXT_PUBLIC_SUPABASE_URL") && !!opt("SUPABASE_SERVICE_ROLE_KEY"),
-    claude: !!env.anthropicKey() || !!env.openrouterKey(),
+    claude: true,
     embeddings: !!env.openaiKey(),
     n8n: !!env.n8nUrl() && !!env.n8nKey(),
     evolutionWebhookSetup: !!env.evolutionUrl() && !!env.evolutionKey(),

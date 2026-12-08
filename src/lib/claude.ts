@@ -74,6 +74,7 @@ async function callOpenRouter<T>(o: CallOpts, openrouterKey: string): Promise<T 
 }
 
 export function engineerModel() {
+  if (env.engineerMode() === "claude_chat") return "Claude do chat";
   return env.anthropicKey() ? env.anthropicModel() : env.openrouterKey() ? `${env.openrouterModel()} (OpenRouter)` : "não configurado";
 }
 
@@ -121,7 +122,10 @@ export type PlanContext = {
   documentsSummary?: string;
 };
 
-export async function planAgent(config: AgentConfig, ctx: PlanContext): Promise<AgentPlan> {
+export const PLAN_SYSTEM = `Você é o engenheiro de agentes de IA da IONEXT. Constrói agentes de atendimento e vendas para WhatsApp que parecem humanos e convertem.\n\n${JULIA_PLAYBOOK}`;
+export const PLAN_SCHEMA = planTool.input_schema;
+
+export function planPrompt(config: AgentConfig, ctx: PlanContext): string {
   const caps = selectedCapabilities(config).map((c) => `- ${c.label}: ${c.description}`).join("\n");
   const id = config.identity;
   const user = `
@@ -154,14 +158,22 @@ Regras do prompt de sistema:
 - Não invente dados da empresa (endereço, horários, preços): oriente a consultar as tools.
 - Não mencione nomes de tools para o cliente final.
 `.trim();
+  return user;
+}
 
+export async function planAgent(config: AgentConfig, ctx: PlanContext): Promise<AgentPlan> {
+  const user = planPrompt(config, ctx);
   const p = await callTool<AgentPlan>({
-    system: `Você é o engenheiro de agentes de IA da IONEXT. Constrói agentes de atendimento e vendas para WhatsApp que parecem humanos e convertem.\n\n${JULIA_PLAYBOOK}`,
+    system: PLAN_SYSTEM,
     user,
     tool: planTool,
     maxTokens: 8000,
   });
   if (!p) throw new Error("O modelo não devolveu o plano do agente.");
+  return normalizePlan(p);
+}
+
+export function normalizePlan(p: Partial<AgentPlan>): AgentPlan {
   if (!p.systemPrompt || p.systemPrompt.length < 200) throw new Error("Plano do Claude veio incompleto (prompt muito curto).");
   return {
     systemPrompt: p.systemPrompt,

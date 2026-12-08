@@ -72,6 +72,7 @@ const STATUS: Record<string, { label: string; cls: string; live?: boolean }> = {
   error: { label: "Erro na implantação", cls: "text-err bg-err/10 border-err/30" },
   queued: { label: "Na fila", cls: "text-muted bg-surface-2 border-line", live: true },
   preparing: { label: "Preparando materiais", cls: "text-accent-2 bg-accent-soft border-accent/30", live: true },
+  awaiting_engineer: { label: "Aguardando o Claude", cls: "text-warn bg-warn/10 border-warn/30", live: true },
   analyzing: { label: "Analisando requisitos", cls: "text-accent-2 bg-accent-soft border-accent/30", live: true },
   validating: { label: "Validando workflow", cls: "text-accent-2 bg-accent-soft border-accent/30", live: true },
   deploying: { label: "Implantando no n8n", cls: "text-accent-2 bg-accent-soft border-accent/30", live: true },
