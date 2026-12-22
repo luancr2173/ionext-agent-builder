@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { agentConfigSchema, CAPABILITIES } from "../agent-config";
-import { assembleWorkflow, patchSystemPrompt } from "./assemble";
+import { assembleWorkflow, JULIA_NUMBER, patchSystemPrompt } from "./assemble";
 import { validateWorkflow } from "./validate";
 import type { AgentPlan } from "./types";
 
@@ -76,6 +76,31 @@ describe("assembleWorkflow", () => {
     const agent = patched.nodes.find((n) => n.type.endsWith(".agent"))!;
     expect((agent.parameters.options as { systemMessage: string }).systemMessage.startsWith("=Novo prompt")).toBe(true);
     expect(patched.nodes.length).toBe(wf.nodes.length);
+  });
+
+  describe("números ignorados", () => {
+    /** executa o código do nó "Dados da mensagem" como o n8n faria */
+    const shouldReply = (capabilities: string[], key: Record<string, unknown>) => {
+      const node = build(capabilities).nodes.find((n) => n.name === "Dados da mensagem")!;
+      const body = { data: { key: { id: "ABC", fromMe: false, ...key }, message: { conversation: "Oi" } } };
+      const run = new Function("$input", String(node.parameters.jsCode));
+      return run({ first: () => ({ json: { body } }) })[0].json.shouldReply as boolean;
+    };
+
+    it("responde clientes e ignora a Julia em qualquer formato", () => {
+      expect(shouldReply([], { remoteJid: "556185238745@s.whatsapp.net" })).toBe(true);
+      expect(shouldReply([], { remoteJid: `${JULIA_NUMBER}@s.whatsapp.net` })).toBe(false);
+      expect(shouldReply([], { remoteJid: `${JULIA_NUMBER}:12@s.whatsapp.net` })).toBe(false);
+      expect(shouldReply([], { remoteJid: "5561998145516@s.whatsapp.net" })).toBe(false);
+      expect(shouldReply([], { remoteJid: "123456789@lid", remoteJidAlt: `${JULIA_NUMBER}@s.whatsapp.net` })).toBe(false);
+      expect(shouldReply([], { remoteJid: "123456789@lid" })).toBe(true);
+    });
+
+    it("ignora o número da equipe só quando ele recebe avisos", () => {
+      const team = { remoteJid: "556199999999@s.whatsapp.net" };
+      expect(shouldReply(["human_handoff"], team)).toBe(false);
+      expect(shouldReply([], team)).toBe(true);
+    });
   });
 
   it("falha claramente sem credencial", () => {

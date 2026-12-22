@@ -2,7 +2,7 @@
  * Monta o workflow n8n do agente a partir da configuração + plano do Claude.
  *
  * A arquitetura segue a da Julia (antigo Neo):
- *   Webhook Evolution → dados da mensagem → filtros (eu mesmo / grupo / robô)
+ *   Webhook Evolution → dados da mensagem → filtros (eu mesmo / grupo / robô / Julia e equipe)
  *   → [pausa de atendimento humano] → [transcrição de áudio]
  *   → buffer no Postgres + pausa de 7 s + "é a última mensagem?" + agrupa
  *   → digitando… → AI Agent (+ modelo, memória, tools) → divide resposta → envia
@@ -27,6 +27,8 @@ export type AssembleInput = {
   knowledgeCredentialId?: string;
   sources: { catalog: boolean; documents: boolean };
   errorWorkflowId?: string;
+  /** números que o agente nunca responde; sem isso, usa o da Julia */
+  ignoredNumbers?: string[];
 };
 
 export const TABLES = {
@@ -122,6 +124,17 @@ function evolutionSend(input: AssembleInput, name: string, instance: string, rem
 
 const MSG = "$('Dados da mensagem').first().json";
 
+/** WhatsApp da Julia: ela escreve para os clientes e não pode ser atendida pelo agente deles */
+export const JULIA_NUMBER = "556198145516";
+
+/**
+ * Só dígitos e sem o nono dígito dos celulares brasileiros: o WhatsApp usa as duas
+ * formas (5561996213055 e 556196213055) para o mesmo número.
+ */
+export function canonicalPhone(v: string) {
+  return v.replace(/\D/g, "").replace(/^(55\d{2})9(\d{8})$/, "$1$2");
+}
+
 /** Mensagens de verificação automática do Agent Builder (nunca chegam ao agente) */
 export const SMOKE_PREFIX = "ionext-smoke-";
 
@@ -134,6 +147,12 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
   const usesLeads = has("followup") || has("human_handoff");
 
   if (!config.channel.evolutionInstance) throw new Error("Informe a instância da Evolution API no canal de atendimento.");
+
+  // Números que nunca são clientes: a Julia e quem recebe os avisos deste agente.
+  // Fica no fluxo (e não no prompt) para dois agentes nunca conversarem entre si.
+  const ignored = [...new Set(
+    [...(input.ignoredNumbers ?? [JULIA_NUMBER]), has("human_handoff") ? config.channel.handoffNumber : ""].map(canonicalPhone).filter(Boolean),
+  )];
 
   // 1. Entrada
   const webhook = g.add({
@@ -158,6 +177,10 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
         "const text = m.conversation ?? m.extendedTextMessage?.text ?? m.imageMessage?.caption ?? m.videoMessage?.caption ?? m.documentMessage?.caption ?? m.buttonsResponseMessage?.selectedDisplayText ?? m.listResponseMessage?.title ?? '';",
         "const isAudio = !!m.audioMessage;",
         "const jid = String(key.remoteJid ?? '').replace(/:\\d+(?=@)/, '');",
+        `const ignoredNumbers = ${JSON.stringify(ignored)};`,
+        "const canonical = (v) => String(v ?? '').split('@')[0].split(':')[0].replace(/\\D/g, '').replace(/^(55\\d{2})9(\\d{8})$/, '$1$2');",
+        "// com @lid o número real vem em remoteJidAlt ou senderPn",
+        "const ignoredSender = [key.remoteJid, key.remoteJidAlt, key.senderPn].some(v => ignoredNumbers.includes(canonical(v)));",
         `const autoReply = ${has("bot_guard") ? "/(mensagem autom[aá]tica|resposta autom[aá]tica|assistente virtual|sou um rob[oô]|hor[aá]rio de atendimento|n[aã]o responda|digite (o )?n[uú]mero|escolha uma op[cç][aã]o)/i.test(text)" : "false"};`,
         "return [{ json: {",
         "  event: body.event ?? '',",
@@ -171,7 +194,8 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
         "  isAudio,",
         "  text,",
         "  autoReply,",
-        "  shouldReply: !String(key.id ?? '').startsWith('ionext-smoke-') && !key.fromMe && !jid.endsWith('@g.us') && !jid.includes('broadcast') && (text.trim() !== '' || isAudio) && !autoReply,",
+        "  ignoredSender,",
+        "  shouldReply: !String(key.id ?? '').startsWith('ionext-smoke-') && !key.fromMe && !jid.endsWith('@g.us') && !jid.includes('broadcast') && (text.trim() !== '' || isAudio) && !autoReply && !ignoredSender,",
         "} }];",
       ].join("\n"),
     },

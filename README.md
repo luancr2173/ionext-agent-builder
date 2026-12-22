@@ -17,7 +17,7 @@ Interface (Next.js) ──► Backend (rotas /api, Vercel)
 
 1. Webhook da Evolution.
 2. Leitura dos dados da mensagem.
-3. Filtros: mensagem própria, grupo, robô ou resposta automática.
+3. Filtros: mensagem própria, grupo, robô ou resposta automática, número da Julia e número da equipe que recebe os avisos.
 4. Pausa de atendimento humano, se ativa.
 5. Transcrição de áudio, se ativa.
 6. Buffer no Postgres com pausa de 7 s, checagem de "é a última mensagem?" e agrupamento.

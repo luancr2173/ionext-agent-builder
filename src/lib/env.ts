@@ -29,6 +29,8 @@ export const env = {
   n8nUrl: () => opt("N8N_API_URL")?.replace(/\/$/, ""),
   n8nKey: () => opt("N8N_API_KEY"),
   n8nErrorWorkflowId: () => opt("N8N_ERROR_WORKFLOW_ID"),
+  /** números que os agentes ignoram, separados por vírgula (padrão: o da Julia) */
+  ignoredNumbers: () => opt("IGNORED_NUMBERS")?.split(",").map((n) => n.trim()).filter(Boolean),
   evolutionUrl: () => opt("EVOLUTION_API_URL")?.replace(/\/$/, ""),
   evolutionKey: () => opt("EVOLUTION_API_KEY"),
   credentialId: (k: CredentialKey) => opt(CREDENTIALS[k].env),

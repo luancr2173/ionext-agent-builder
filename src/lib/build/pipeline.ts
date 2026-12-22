@@ -158,7 +158,9 @@ export async function runBuild(buildId: string) {
         knowledgeCredentialId,
         sources: { catalog: catalog.length > 0, documents: docs.length > 0 },
         errorWorkflowId: env.n8nErrorWorkflowId(),
+        ignoredNumbers: env.ignoredNumbers(),
       });
+      await log("building", `O agente ignora mensagens da Julia${config.capabilities.includes("human_handoff") && config.channel.handoffNumber ? ` e do número da equipe (${config.channel.handoffNumber}). Para testar, use outro número` : ""}.`);
       await log("building", `Workflow montado com ${workflow.nodes.length} nós: ${workflow.nodes.map((n) => n.name).join(", ")}.`);
     }
 
