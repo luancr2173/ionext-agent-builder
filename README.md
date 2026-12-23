@@ -75,3 +75,9 @@ npx vitest run   # testes do montador e do validador de workflows
 ```bash
 PGHOST=/tmp/pg PGPORT=54329 PGUSER=postgres scripts/test-migrations.sh   # só em Postgres local
 ```
+
+## App do cliente (`/app`)
+
+O dono da empresa cria a conta, cadastra a empresa e personaliza a IA em cinco etapas. Tudo é salvo por `app_create_company` e `app_save_agent`. O teste da IA e a contratação ainda não existem no app.
+
+No Supabase Auth, a lista de URLs permitidas precisa ter `https://<domínio>/app/auth`, para onde apontam os links de confirmação e de nova senha. Antes de receber clientes, configure um SMTP próprio: o envio padrão do Supabase é só para teste.

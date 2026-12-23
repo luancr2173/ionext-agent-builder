@@ -10,6 +10,8 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.18.0",
+    "@fontsource-variable/archivo": "^5.3.1",
+    "@fontsource/instrument-serif": "^5.3.1",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.0",
     "exceljs": "^4.4.0",

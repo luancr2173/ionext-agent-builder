@@ -1,0 +1,42 @@
+/* App do cliente: mesmas cores e letras do Figma. Só vale dentro de .cliente */
+.cliente {
+  --bg: #0a0a0c;
+  --surface: #141416;
+  --surface-2: #1f1f24;
+  --border: rgba(255, 255, 255, 0.12);
+  --border-strong: rgba(255, 255, 255, 0.38);
+  --text: #f3f2ef;
+  --muted: rgba(243, 242, 239, 0.66);
+  --accent: #4d7cff;
+  --accent-text: #8aa8ff;
+  --accent-soft: rgba(77, 124, 255, 0.14);
+  --ok: #30d158;
+  --warn: #ffc14d;
+  --err: #ff6b61;
+  color-scheme: dark;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Archivo Variable", "Archivo", system-ui, sans-serif;
+  font-feature-settings: normal;
+  letter-spacing: -0.005em;
+  min-height: 100dvh;
+}
+.cliente .serifa {
+  font-family: "Instrument Serif", Georgia, serif;
+  font-style: italic;
+  font-weight: 400;
+  font-size: 1.14em;
+  letter-spacing: -0.015em;
+  color: var(--accent-text);
+}
+.cliente :is(input, textarea, select) {
+  font-size: 16px; /* menor que isso, o iPhone dá zoom ao tocar */
+}
+.cliente ::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+.cliente :focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
