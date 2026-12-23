@@ -184,6 +184,36 @@ describe("assembleWorkflow", () => {
     });
   });
 
+  describe("cobrança por Pix", () => {
+    const caps = ["catalog_lookup", "order_capture", "pix_charge", "human_handoff"];
+    const code = (w: ReturnType<typeof build>) => String(w.nodes.find((n) => n.name === "Dados da mensagem")!.parameters.jsCode);
+    it("envia o Pix depois da resposta, também na contingência, e só marca o que saiu", () => {
+      const w = build(caps);
+      expect(validateWorkflow(w)).toMatchObject({ errors: [], warnings: [] });
+      for (const from of ["Envia resposta (Evolution)", "Resposta de contingência"]) expect(w.connections[from].main![0].some((t) => t.node === "Pix para enviar")).toBe(true);
+      expect(w.connections["Envia o Pix ao cliente"].main).toHaveLength(1);
+      expect(String(w.nodes.find((n) => n.name === "Registrar_Pedido")!.parameters.jsonBody)).toContain("pix: true");
+    });
+    it("sem a capacidade, nada muda no fluxo de pedidos", () => {
+      const w = build(["catalog_lookup", "order_capture"]);
+      expect(w.nodes.some((n) => n.name.includes("Pix"))).toBe(false);
+      expect(JSON.stringify(w)).not.toContain("pix: true");
+    });
+    it("comprovante em PDF chega ao agente; sem Pix, arquivo continua ignorado", () => {
+      const read = (w: ReturnType<typeof build>) => new Function("$input", code(w))({ first: () => ({ json: { body: { data: { key: { remoteJid: "556188887777@s.whatsapp.net", id: "1" }, message: { documentMessage: { fileName: 'comp"rov]ante.pdf' } } } } } }) })[0].json;
+      expect(read(build(caps))).toMatchObject({ shouldReply: true, text: expect.stringContaining("nunca confirme o pagamento") });
+      expect(read(build(["catalog_lookup", "order_capture"])).shouldReply).toBe(false);
+    });
+    it("exige pedidos, chave válida, nome e cidade", () => {
+      const cfg = (c: string[], pix = {}, deliveryFee = "") => orderProblems(agentConfigSchema.parse({ identity: { agentName: "a", clientName: "b" }, capabilities: c, channel: { type: "whatsapp", handoffNumber: "5561999999999" }, pix, orders: { deliveryFee } }));
+      const ok = { keyType: "cpf", key: "529.982.247-25", receiverName: "Loja", city: "Brasília" };
+      expect(cfg(["pix_charge"])).toHaveLength(1);
+      expect(cfg(caps)).toHaveLength(3);
+      expect(cfg(caps, ok, "8,00")).toEqual([]);
+      expect(cfg(caps, ok, "depende")).toHaveLength(1);
+    });
+  });
+
   it("o filtro de entrada lê a mensagem, e não o nó anterior", () => {
     for (const caps of [[], ["memory", "human_handoff", "followup"], ["catalog_lookup", "order_capture"]]) {
       const w = build(caps);

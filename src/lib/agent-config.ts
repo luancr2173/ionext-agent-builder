@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { parseFee } from "./orders/calc";
+import { PIX_KEY_IDS, pixProblems } from "./orders/pix";
 
 /**
  * Catálogo de capacidades. Cada item disponível tem um módulo correspondente
@@ -22,6 +24,7 @@ export type CapabilityId =
   | "website_lookup"
   | "scheduling"
   | "order_capture"
+  | "pix_charge"
   | "audio_transcription"
   | "image_understanding"
   | "memory"
@@ -61,6 +64,7 @@ export const CAPABILITIES: Capability[] = [
   { id: "followup", label: "Follow-up automático", description: "Retoma contatos que pararam de responder, com limite de tentativas.", group: "operacao", available: true, requires: ["postgres", "evolution"] },
   { id: "scheduling", label: "Agendamento de reuniões", description: "Verifica horários livres e marca eventos no Google Agenda.", group: "operacao", available: true, requires: ["googleCalendar"] },
   { id: "order_capture", label: "Pedidos e orçamentos", description: "Monta o pedido com os preços do catálogo, soma no servidor, pede a confirmação do cliente e avisa a equipe. Precisa de catálogo com preços e do WhatsApp da equipe.", group: "operacao", available: true, requires: ["evolution"], needsSource: ["catalog_pdf"] },
+  { id: "pix_charge", label: "Cobrança por Pix", description: "Depois que o cliente confirma o pedido, envia o Pix copia e cola com o valor certo. O dinheiro cai direto na chave do seu cliente, e a equipe confere o pagamento no banco. Precisa de Pedidos e orçamentos.", group: "operacao", available: true, requires: ["evolution"] },
   { id: "send_media", label: "Envio de imagens e arquivos", description: "Envia imagens, PDFs e outros arquivos por URL no WhatsApp.", group: "operacao", available: true, requires: [] },
   { id: "stock_lookup", label: "Consulta de estoque", description: "Depende de uma fonte de estoque (planilha, banco ou ERP).", group: "integracoes", available: false, requires: [] },
   { id: "database_query", label: "Consulta a banco de dados", description: "Consultas somente leitura ao banco do cliente.", group: "integracoes", available: false, requires: [] },
@@ -103,6 +107,16 @@ export const agentConfigSchema = z.object({
     calendarId: z.string().default("primary"),
     meetingMinutes: z.number().int().min(10).max(240).default(30),
   }).default({ calendarId: "primary", meetingMinutes: 30 }),
+  orders: z.object({
+    /** taxa fixa de entrega em reais; vazio = a equipe confirma */
+    deliveryFee: z.string().max(20).default(""),
+  }).default({ deliveryFee: "" }),
+  pix: z.object({
+    keyType: z.enum(PIX_KEY_IDS).default("cnpj"),
+    key: z.string().max(100).default(""),
+    receiverName: z.string().max(80).default(""),
+    city: z.string().max(60).default(""),
+  }).default({ keyType: "cnpj", key: "", receiverName: "", city: "" }),
   followup: z.object({
     afterHours: z.number().min(1).max(168).default(24),
     maxAttempts: z.number().int().min(1).max(5).default(2),
@@ -130,12 +144,15 @@ export function selectedCapabilities(config: AgentConfig): Capability[] {
   return CAPABILITIES.filter((c) => c.available && set.has(c.id));
 }
 
-/** O que falta para o agente poder montar pedidos */
+/** O que falta para o agente poder montar pedidos e cobrar por Pix */
 export function orderProblems(config: AgentConfig): string[] {
-  if (!config.capabilities.includes("order_capture")) return [];
+  const pix = config.capabilities.includes("pix_charge");
+  if (!config.capabilities.includes("order_capture")) return pix ? ["Cobrança por Pix precisa de Pedidos e orçamentos ligado."] : [];
   return [
     config.capabilities.includes("catalog_lookup") ? "" : "Pedidos e orçamentos precisa da Consulta de catálogo ligada.",
     config.channel.handoffNumber.replace(/\D/g, "").length >= 12 ? "" : "Pedidos e orçamentos precisa do WhatsApp da equipe, com 55 e DDD.",
+    parseFee(config.orders.deliveryFee) === undefined ? "Taxa de entrega: escreva só o valor, como 8,00, ou deixe vazio." : "",
+    ...(pix ? pixProblems(config.pix) : []),
   ].filter(Boolean);
 }
 

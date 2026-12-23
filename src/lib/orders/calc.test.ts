@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { brl, buildLines, parseItems, parsePrice, sameOrder, summarize } from "./calc";
+import { brl, buildLines, parseFee, parseItems, parsePrice, sameOrder, summarize } from "./calc";
 
 const cat = new Map([
   ["aaaaaaaa", { ref: "aaaaaaaa", title: "Pizza grande", price: "R$ 59,90" }],
@@ -47,6 +47,22 @@ describe("pedidos", () => {
     const base = o("aaaaaaaa|3|un|Guaraná\nbbbbbbbb|1|kg");
     expect(sameOrder(base, o("bbbbbbbb|1|kg\naaaaaaaa|3|un|guarana"))).toBe(true);
     for (const x of [o("aaaaaaaa|2|un|guaraná\nbbbbbbbb|1|kg"), o("aaaaaaaa|3|un\nbbbbbbbb|1|kg"), o("aaaaaaaa|3|un|guaraná"), o("aaaaaaaa|3|un|guaraná\nbbbbbbbb|1|kg", "sem sal"), o("aaaaaaaa|3|un|guaraná\nbbbbbbbb|1|kg", "", "entrega")]) expect(sameOrder(base, x)).toBe(false);
+  });
+  it("soma a taxa de entrega só quando ela é conhecida e há entrega", () => {
+    const { lines } = buildLines(parseItems("aaaaaaaa|2|un").items, cat);
+    const s = (delivery: "entrega" | "retirada", feeCents: number | null) => summarize(lines, { delivery, address: "Asa Norte, 405", notes: "", feeCents });
+    expect(s("entrega", 800)).toMatchObject({ total: 12780, feeCents: 800 });
+    expect(s("entrega", 800).text).toContain("Taxa de entrega: R$ 8,00\nTotal: R$ 127,80");
+    expect(s("entrega", 0).text).toContain("Taxa de entrega: grátis\nTotal: R$ 119,80");
+    expect(s("entrega", null)).toMatchObject({ total: 11980, feeCents: null });
+    expect(s("retirada", 800)).toMatchObject({ total: 11980, feeCents: null });
+    const bolo = summarize(buildLines(parseItems("cccccccc|1|un").items, cat).lines, { delivery: "entrega", address: "Asa Norte", notes: "", feeCents: 800 });
+    expect(bolo.text).toContain("Total: a confirmar");
+    const base = { items: lines, delivery: "entrega", address: "", notes: "" };
+    expect(sameOrder({ ...base, feeCents: 800 }, { ...base, feeCents: 900 })).toBe(false);
+  });
+  it("lê a taxa de entrega", () => {
+    expect([parseFee(""), parseFee("0"), parseFee("8"), parseFee("R$ 8,50"), parseFee("8.5"), parseFee("a partir de 8")]).toEqual([null, 0, 800, 850, 850, undefined]);
   });
   it("formata reais", () => expect(brl(123456789)).toBe("R$ 1.234.567,89"));
 });

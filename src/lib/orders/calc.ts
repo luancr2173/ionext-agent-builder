@@ -64,24 +64,35 @@ export function buildLines(items: ParsedItem[], catalog: Map<string, CatalogProd
 export const brl = (cents: number) => `R$ ${Math.floor(cents / 100).toString().replace(/\B(?=(\d{3})+$)/g, ".")},${String(cents % 100).padStart(2, "0")}`;
 const qtyText = (l: OrderLine) => (l.unit === "un" ? `${l.qty}x` : `${String(l.qty).replace(".", ",")} ${l.unit} de`);
 
-export function summarize(lines: OrderLine[], o: { delivery: Delivery; address: string; notes: string }) {
-  const total = lines.reduce((a, l) => a + (l.totalCents ?? 0), 0);
+export function summarize(lines: OrderLine[], o: { delivery: Delivery; address: string; notes: string; feeCents?: number | null }) {
+  const items = lines.reduce((a, l) => a + (l.totalCents ?? 0), 0);
+  const fee = o.delivery === "entrega" ? (o.feeCents ?? null) : null;
+  const total = items + (fee ?? 0);
   const pending = lines.some((l) => l.totalCents === null);
   const text = [
     ...lines.map((l) => `• ${qtyText(l)} ${l.name}: ${l.totalCents === null ? "preço a confirmar" : brl(l.totalCents)}${l.note ? ` (${l.note})` : ""}`),
-    total ? `${pending ? "Total dos itens com preço" : "Total"}: ${brl(total)}` : "Total: a confirmar",
-    o.delivery === "entrega" ? `Entrega: ${o.address} (taxa de entrega a confirmar)` : o.delivery === "retirada" ? "Retirada no local" : "",
+    fee !== null ? `Taxa de entrega: ${fee ? brl(fee) : "grátis"}` : "",
+    items ? `${pending ? (fee ? "Total parcial, com a entrega" : "Total dos itens com preço") : "Total"}: ${brl(total)}` : "Total: a confirmar",
+    o.delivery === "entrega" ? `Entrega: ${o.address}${fee === null ? " (taxa de entrega a confirmar)" : ""}` : o.delivery === "retirada" ? "Retirada no local" : "",
     o.notes ? `Observação: ${o.notes}` : "",
   ].filter(Boolean).join("\n");
-  return { total, pending, text };
+  return { total, pending, text, feeCents: fee };
 }
 
-type Comparable = { items: OrderLine[]; delivery: string; address: string; notes: string };
+/** Taxa de entrega digitada no Builder. Vazio = a confirmar (null); texto que não é valor = undefined. */
+export function parseFee(raw: string): number | null | undefined {
+  const s = raw.trim().replace(/^r\$\s*/i, "");
+  if (!s) return null;
+  const m = /^(\d{1,4})(?:[.,](\d{1,2}))?$/.exec(s);
+  return m ? Number(m[1]) * 100 + Number((m[2] ?? "0").padEnd(2, "0")) : undefined;
+}
+
+type Comparable = { items: OrderLine[]; delivery: string; address: string; notes: string; feeCents?: number | null };
 /** Mesmo pedido, ignorando acento, maiúscula, pontuação e a ordem dos itens. */
 export function sameOrder(a: Comparable, b: Comparable) {
   const t = (s: string) => plain(s).replace(/[^a-z0-9]+/g, " ").trim();
   const key = (o: Comparable) => JSON.stringify([
-    o.items.map((l) => [l.ref, l.qty, l.unit, l.unitCents, t(l.note)].join("|")).sort(), o.delivery, t(o.address), t(o.notes),
+    o.items.map((l) => [l.ref, l.qty, l.unit, l.unitCents, t(l.note)].join("|")).sort(), o.delivery, t(o.address), t(o.notes), o.feeCents ?? null,
   ]);
   return key(a) === key(b);
 }

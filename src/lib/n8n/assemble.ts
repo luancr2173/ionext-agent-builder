@@ -128,6 +128,9 @@ function evolutionSend(input: AssembleInput, name: string, instance: string, rem
   };
 }
 
+/** Vale para foto e arquivo quando o agente cobra por Pix */
+const RECEIPT_NOTE = "Se parece o comprovante do Pix, agradeça e diga que a equipe vai conferir no banco: nunca confirme o pagamento.";
+
 const MSG = "$('Dados da mensagem').first().json";
 
 /** WhatsApp da Julia: ela escreve para os clientes e não pode ser atendida pelo agente deles */
@@ -150,6 +153,7 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
   const has = (c: CapabilityId) => caps.has(c);
   const g = new Graph();
   const pg = () => ({ postgres: cred(input, "postgres") });
+  const pix = has("pix_charge") && has("order_capture") && has("catalog_lookup") && input.sources.catalog && !!input.knowledgeCredentialId;
   const usesLeads = has("followup") || has("human_handoff");
 
   if (!config.channel.evolutionInstance) throw new Error("Informe a instância da Evolution API no canal de atendimento.");
@@ -180,9 +184,14 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
         "const d = body.data ?? {};",
         "const key = d.key ?? {};",
         "const m = d.message ?? {};",
-        "const text = m.conversation ?? m.extendedTextMessage?.text ?? m.imageMessage?.caption ?? m.videoMessage?.caption ?? m.documentMessage?.caption ?? m.buttonsResponseMessage?.selectedDisplayText ?? m.listResponseMessage?.title ?? '';",
+        "const text = m.conversation ?? m.extendedTextMessage?.text ?? m.imageMessage?.caption ?? m.videoMessage?.caption ?? m.documentMessage?.caption ?? m.documentWithCaptionMessage?.message?.documentMessage?.caption ?? m.buttonsResponseMessage?.selectedDisplayText ?? m.listResponseMessage?.title ?? '';",
         "const isAudio = !!m.audioMessage;",
         "const isImage = !!m.imageMessage;",
+        // comprovante de Pix costuma vir em PDF: sem isto, o cliente ficaria sem resposta
+        ...(pix ? [
+          "const doc = m.documentMessage ?? m.documentWithCaptionMessage?.message?.documentMessage;",
+          `const docNote = doc ? '[O cliente enviou o arquivo "' + String(doc.fileName ?? doc.title ?? 'sem nome').replace(/[\\[\\]"\\n\\r]/g, ' ').slice(0, 80) + '". Você não abre arquivos. ${RECEIPT_NOTE} Se for outra coisa, peça para ele escrever o que precisa.]' : '';`,
+        ] : ["const docNote = '';"]),
         "const jid = String(key.remoteJid ?? '').replace(/:\\d+(?=@)/, '');",
         `const ignoredNumbers = ${JSON.stringify(ignored)};`,
         "const canonical = (v) => String(v ?? '').split('@')[0].split(':')[0].replace(/\\D/g, '').replace(/^(55\\d{2})9(\\d{8})$/, '$1$2');",
@@ -200,10 +209,10 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
         "  isGroup: jid.endsWith('@g.us') || jid.includes('status@broadcast'),",
         "  isAudio,",
         "  isImage,",
-        "  text,",
+        "  text: docNote ? (text ? text + '\\n' : '') + docNote : text,",
         "  autoReply,",
         "  ignoredSender,",
-        "  shouldReply: !String(key.id ?? '').startsWith('ionext-smoke-') && !key.fromMe && !jid.endsWith('@g.us') && !jid.includes('broadcast') && (text.trim() !== '' || isAudio || isImage) && !autoReply && !ignoredSender,",
+        "  shouldReply: !String(key.id ?? '').startsWith('ionext-smoke-') && !key.fromMe && !jid.endsWith('@g.us') && !jid.includes('broadcast') && (text.trim() !== '' || isAudio || isImage || !!docNote) && !autoReply && !ignoredSender,",
         "} }];",
       ].join("\n"),
     },
@@ -364,7 +373,7 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
   const caption = `(${MSG}.text ? 'Legenda do cliente: ' + ${MSG}.text + '\\n' : '')`;
   const imageText = has("image_understanding")
     ? `(${caption} + (((t) => t ? '${IMAGE_BEFORE}' + t.replace(/\\[/g, '(').replace(/\\]/g, ')') + '${IMAGE_AFTER}' : '[O cliente enviou uma imagem que não abriu. Peça com gentileza para ele mandar de novo ou escrever o que aparece nela.]')(${geminiText("Ler imagem")})))`
-    : `(${caption} + '[O cliente enviou uma imagem, mas você não vê imagens. Se precisar dela para responder, peça para ele escrever o que aparece.]')`;
+    : `(${caption} + '[O cliente enviou uma imagem, mas você não vê imagens. Se precisar dela para responder, peça para ele escrever o que aparece.${pix ? ` ${RECEIPT_NOTE}` : ""}]')`;
   const messageText = `${MSG}.isAudio ? ${audioText} : ${MSG}.isImage ? ${imageText} : ${MSG}.text`;
   const leadUpsert = usesLeads
     ? ` insert into ${TABLES.leads} (agent_key, jid, name, last_inbound_at, followups) values ($1, $2, $5, now(), 0)
@@ -568,7 +577,17 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
       credentials: ordersCred(),
       parameters: {
         toolDescription: `${desc("Registrar_Pedido", "Registra o pedido e avisa a equipe.")} REGRA PRINCIPAL: só use depois que o cliente viu o resumo de Calcular_Pedido e respondeu confirmando aquele resumo. Vale sempre o último resumo calculado. Não use se ele só pediu preço ou orçamento, se mudou algum item ou se a resposta for vaga: pergunte. Só diga que o pedido foi registrado se o retorno disser isso.`,
-        ...ordersApi(`={{ JSON.stringify({ acao: 'registrar', ${contact}, confirmacao: $fromAI('confirmacao', 'Cópia exata da frase em que o cliente confirmou o resumo', 'string') }) }}`),
+        ...ordersApi(`={{ JSON.stringify({ acao: 'registrar', ${contact},${pix ? " pix: true," : ""} confirmacao: $fromAI('confirmacao', 'Cópia exata da frase em que o cliente confirmou o resumo', 'string') }) }}`),
+      },
+    }, "ai_tool");
+    if (pix) sub({
+      name: "Reenviar_Pix",
+      type: NODE.httpTool.type,
+      typeVersion: NODE.httpTool.v,
+      credentials: ordersCred(),
+      parameters: {
+        toolDescription: `${desc("Reenviar_Pix", "Envia de novo o Pix copia e cola do último pedido confirmado deste contato.")} Use só quando o cliente pedir o Pix outra vez ou disser que o código não chegou ou não funcionou. Não use logo depois de Registrar_Pedido, que já envia o Pix. Nunca escreva o código nem a chave Pix você mesmo.`,
+        ...ordersApi(`={{ JSON.stringify({ acao: 'reenviar_pix', ${contact} }) }}`),
       },
     }, "ai_tool");
   }
@@ -751,6 +770,50 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
     g.link(agent, pending);
     g.link(agent, pending, "main", 1);
     g.chain(pending, hasOrder, notify, done);
+  }
+
+  // Pix do pedido: sai depois da resposta, em mensagem própria. O código vem do servidor e nunca passa pela IA.
+  if (pix) {
+    const at = (i: number): [number, number] => [send.position[0] + 240 * i, -600];
+    const next = g.add({
+      name: "Pix para enviar",
+      type: NODE.http.type,
+      typeVersion: NODE.http.v,
+      position: at(1),
+      credentials: ordersCred(),
+      parameters: ordersApi(`={{ JSON.stringify({ acao: 'pix', jid: ${MSG}.jid }) }}`),
+      executeOnce: true, // a resposta pode ter saído em várias mensagens
+      retryOnFail: true,
+      maxTries: 3,
+      waitBetweenTries: 1500,
+      onError: "continueErrorOutput",
+    });
+    const hasPix = g.add({
+      name: "Tem Pix para enviar?",
+      type: NODE.if.type,
+      typeVersion: NODE.if.v,
+      position: at(2),
+      parameters: boolIf("={{ !!$json.id }}"),
+    });
+    const sendPix = g.add({
+      ...evolutionSend(input, "Envia o Pix ao cliente", `={{ ${BODY}.instance }}`, `={{ ${MSG}.jid }}`, "={{ $json.texto }}", { onError: "continueErrorOutput" }), // sem marcar como enviado: tenta de novo depois
+      position: at(3),
+    });
+    const donePix = g.add({
+      name: "Marca Pix enviado",
+      type: NODE.http.type,
+      typeVersion: NODE.http.v,
+      position: at(4),
+      credentials: ordersCred(),
+      parameters: ordersApi("={{ JSON.stringify({ acao: 'pix_enviado', id: $('Tem Pix para enviar?').item.json.id, parte: $('Tem Pix para enviar?').item.json.parte }) }}"),
+      retryOnFail: true,
+      maxTries: 3,
+      waitBetweenTries: 1500,
+      onError: "continueErrorOutput",
+    });
+    g.link(send, next);
+    g.link(fallback, next);
+    g.chain(next, hasPix, sendPix, donePix);
   }
 
   if (usesLeads) {

@@ -6,6 +6,7 @@ import {
   ArrowLeft, ArrowRight, Check, Globe, GitBranch, HardDrive, Database, Webhook, NotebookPen, MessageCircle, MessagesSquare, Send, Sparkles, Rocket, AlertTriangle, KeyRound,
 } from "lucide-react";
 import { CAPABILITIES, CHANNELS, CREDENTIALS, emptyConfig, orderProblems, requiredCredentials, type AgentConfig, type CredentialKey } from "@/lib/agent-config";
+import { PIX_KEY_TYPES, pixCode, pixProblems, type PixKeyType } from "@/lib/orders/pix";
 import { previewArchitecture } from "@/lib/steps";
 import { api, Button, Card, cx, Input, Label, Switch, Textarea, useToast } from "./ui";
 import { Uploader, useSources } from "./sources";
@@ -250,6 +251,16 @@ export function Wizard({ initial, agentId: initialId, deployed, initialStep = 0 
                 </div>
               </Card>
             )}
+            {config.capabilities.includes("order_capture") && (
+              <Card className="mb-4 grid gap-4 p-5 md:grid-cols-2">
+                <div>
+                  <Label hint="Vazio = a equipe confirma">Taxa fixa de entrega (R$)</Label>
+                  <Input inputMode="decimal" placeholder="Ex.: 8,00 ou 0 para grátis" value={config.orders.deliveryFee} onChange={(e) => set("orders", { deliveryFee: e.target.value })} />
+                </div>
+                {config.capabilities.includes("pix_charge") && <p className="self-end text-xs text-muted">Sem taxa fixa, pedido para entrega não recebe Pix automático, porque o total ainda pode mudar. Retirada recebe.</p>}
+              </Card>
+            )}
+            {config.capabilities.includes("pix_charge") && <PixCard pix={config.pix} onChange={(v) => set("pix", v)} />}
             {config.capabilities.includes("followup") && (
               <Card className="grid gap-4 p-5 md:grid-cols-2">
                 <div>
@@ -418,6 +429,50 @@ function Section({ title, description, children }: { title: string; description:
       <p className="mt-1 mb-6 text-sm text-muted">{description}</p>
       {children}
     </section>
+  );
+}
+
+function PixCard({ pix, onChange }: { pix: AgentConfig["pix"]; onChange: (v: Partial<AgentConfig["pix"]>) => void }) {
+  const toast = useToast();
+  const problems = pixProblems(pix);
+  const type = PIX_KEY_TYPES.find((t) => t.id === pix.keyType)!;
+  async function copyTest() {
+    try {
+      await navigator.clipboard.writeText(pixCode(pix, 1, "TESTE"));
+      toast({ kind: "success", title: "Pix de R$ 0,01 copiado", body: "Cole no app do banco e confira o nome do recebedor. Não precisa pagar." });
+    } catch {
+      toast({ kind: "error", title: "Não consegui copiar o código" });
+    }
+  }
+  return (
+    <Card className="mb-4 p-5">
+      <p className="mb-4 text-sm font-semibold">Pix do cliente</p>
+      <div className="grid gap-4 md:grid-cols-2">
+        <div>
+          <Label>Tipo da chave</Label>
+          <select className="h-9 w-full rounded-lg border border-line bg-elev px-3 text-sm" value={pix.keyType} onChange={(e) => onChange({ keyType: e.target.value as PixKeyType })}>
+            {PIX_KEY_TYPES.map((t) => <option key={t.id} value={t.id}>{t.nome}</option>)}
+          </select>
+        </div>
+        <div>
+          <Label>Chave Pix</Label>
+          <Input autoComplete="off" placeholder={`Ex.: ${type.exemplo}`} value={pix.key} onChange={(e) => onChange({ key: e.target.value })} />
+        </div>
+        <div>
+          <Label hint="Como aparece no banco">Nome do recebedor</Label>
+          <Input maxLength={80} value={pix.receiverName} onChange={(e) => onChange({ receiverName: e.target.value })} />
+        </div>
+        <div>
+          <Label>Cidade do recebedor</Label>
+          <Input maxLength={60} value={pix.city} onChange={(e) => onChange({ city: e.target.value })} />
+        </div>
+      </div>
+      {pix.key.trim() && problems.length > 0 && <p className="mt-3 text-xs text-warn">{problems.join(" ")}</p>}
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <Button onClick={copyTest} disabled={problems.length > 0}>Copiar Pix de R$ 0,01 para conferir</Button>
+        <p className="min-w-0 flex-1 text-xs text-muted">Cole no app do banco antes de construir: se aparecer outro nome, a chave está errada. Mudar a chave ou a taxa vale assim que você salva, sem reconstruir.</p>
+      </div>
+    </Card>
   );
 }
 

@@ -85,3 +85,9 @@ No Supabase Auth, a lista de URLs permitidas precisa ter `https://<domínio>/app
 ## Pedidos e orçamentos (`order_capture`)
 
 A IA informa itens e quantidades; `/api/tools/orders` busca o preço no catálogo, soma e grava em `agent_orders`. O pedido só é registrado quando a confirmação vem numa mensagem posterior ao resumo. Depois do agente, o fluxo busca pedidos confirmados e avisa o WhatsApp da equipe; se o envio falhar, tenta de novo na próxima mensagem recebida. Item sem preço único e claro no catálogo entra como "preço a confirmar" e fica fora do total.
+
+A taxa fixa de entrega (`orders.deliveryFee`) entra no total. Vazia, a taxa fica "a confirmar".
+
+## Cobrança por Pix (`pix_charge`)
+
+Quando o cliente confirma um pedido com valor fechado (todos os itens com preço, e retirada ou entrega com taxa fixa), o servidor gera o Pix copia e cola com o total e o código do pedido (`src/lib/orders/pix.ts`), e o fluxo o envia em mensagem própria depois da resposta. O código nunca passa pela IA. Não há confirmação automática: a equipe confere no banco. Chave e taxa são lidas na hora da configuração do agente, sem reconstruir.
