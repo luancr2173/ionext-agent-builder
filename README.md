@@ -88,6 +88,8 @@ A IA informa itens e quantidades; `/api/tools/orders` busca o preço no catálog
 
 A taxa fixa de entrega (`orders.deliveryFee`) entra no total. Vazia, a taxa fica "a confirmar".
 
+Os tempos aproximados de preparo e de entrega (`orders.prepTime` e `orders.deliveryTime`) vão para o cliente quando o pedido é confirmado e para o aviso da equipe. Vazios, o agente não informa prazo. Mudar no Builder vale na hora.
+
 ## Cobrança por Pix (`pix_charge`)
 
 Quando o cliente confirma um pedido com valor fechado (todos os itens com preço, e retirada ou entrega com taxa fixa), o servidor gera o Pix copia e cola com o total e o código do pedido (`src/lib/orders/pix.ts`), e o fluxo o envia em mensagem própria depois da resposta. O código nunca passa pela IA. Chave e taxa são lidas na hora da configuração do agente, sem reconstruir.

@@ -6,6 +6,7 @@ import { sha } from "@/lib/build/pipeline";
 import { brl, buildLines, orderCode, parseFee, parseItems, sameOrder, summarize, type CatalogProduct, type OrderLine } from "@/lib/orders/calc";
 import { canCharge, pixCode, pixProblems } from "@/lib/orders/pix";
 import { checkReceipt, parseReading } from "@/lib/orders/receipt";
+import { orderTimes } from "@/lib/orders/times";
 import { supabaseAdmin } from "@/lib/supabase/server";
 
 /**
@@ -45,9 +46,11 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "falha no pedido", resultado: "O pedido não foi salvo por um problema técnico. Diga ao cliente que a equipe vai confirmar por aqui." }, { status: 500 });
   };
 
-  // chave Pix e taxa de entrega são lidas na hora: mudar no Builder vale sem reconstruir o agente
+  // chave Pix, taxa e tempos de entrega são lidos na hora: mudar no Builder vale sem reconstruir o agente
   const config = agentConfigSchema.safeParse(agent.config).data;
   const pix = config?.capabilities.includes("pix_charge") && !pixProblems(config.pix).length ? config.pix : null;
+
+  const times = (delivery: string) => orderTimes(config?.orders, delivery);
 
   if (p.acao === "calcular") {
     const { items, errors } = parseItems(p.itens);
@@ -71,6 +74,8 @@ export async function POST(req: Request) {
     if (r.errors.length) return say(`Pedido não calculado. ${r.errors.join(" ")}`);
     const s = summarize(r.lines, { delivery, address: p.endereco.trim(), notes: p.observacao.trim(), feeCents: parseFee(config?.orders.deliveryFee ?? "") ?? null });
 
+    const tempo = times(delivery) ? ` Se ele perguntar quanto demora, o tempo aproximado depois do pedido confirmado é: ${times(delivery)}.` : "";
+
     // A IA às vezes recalcula o mesmo pedido quando o cliente confirma: vale o resumo que ele já viu
     const { data: seen, error: seenError } = await db.from("agent_orders").select("items, delivery, address, notes, delivery_fee_cents, draft_message_id")
       .eq("agent_id", agent.id).eq("contact_jid", p.jid).eq("status", "rascunho").gte("created_at", new Date(Date.now() - HORAS_VALIDADE * 3600_000).toISOString())
@@ -79,8 +84,8 @@ export async function POST(req: Request) {
     const address = delivery === "entrega" ? p.endereco.trim() : "";
     if (seen?.[0] && sameOrder({ ...seen[0], items: seen[0].items as OrderLine[], feeCents: seen[0].delivery_fee_cents }, { items: r.lines, delivery, address, notes: p.observacao, feeCents: s.feeCents }))
       return say(seen[0].draft_message_id === p.messageId
-        ? `Este pedido já foi calculado agora. Mostre o resumo ao cliente e pergunte se pode confirmar:\n${s.text}`
-        : `Nada mudou: é o mesmo resumo que o cliente já viu. Se a última mensagem dele confirma o pedido, use Registrar_Pedido agora, sem mostrar o resumo de novo. Se não confirma, responda ao que ele disse.\n${s.text}`);
+        ? `Este pedido já foi calculado agora. Mostre o resumo ao cliente e pergunte se pode confirmar:\n${s.text}\n${tempo}`.trim()
+        : `Nada mudou: é o mesmo resumo que o cliente já viu. Se a última mensagem dele confirma o pedido, use Registrar_Pedido agora, sem mostrar o resumo de novo. Se não confirma, responda ao que ele disse.\n${s.text}\n${tempo}`.trim());
 
     const old = await db.from("agent_orders").update({ status: "substituido" }).eq("agent_id", agent.id).eq("contact_jid", p.jid).eq("status", "rascunho");
     if (old.error) return fail(old.error);
@@ -90,7 +95,7 @@ export async function POST(req: Request) {
         agent_id: agent.id, code, contact_jid: p.jid, contact_phone: p.phone, contact_name: p.name, items: r.lines, total_cents: s.total, has_pending: s.pending, delivery_fee_cents: s.feeCents,
         delivery, address, notes: p.observacao.trim(), summary: s.text, draft_message_id: p.messageId,
       });
-      if (!e) return say(`Pedido calculado, mas ainda NÃO registrado. Mostre este resumo ao cliente sem mudar nomes nem valores e pergunte se pode confirmar:\n${s.text}\nSó use Registrar_Pedido depois que ele responder confirmando.`);
+      if (!e) return say(`Pedido calculado, mas ainda NÃO registrado. Mostre este resumo ao cliente sem mudar nomes nem valores e pergunte se pode confirmar:\n${s.text}\nSó use Registrar_Pedido depois que ele responder confirmando.${tempo}`);
       if (e.code !== "23505") return fail(e);
     }
     return fail("código repetido");
@@ -112,8 +117,9 @@ export async function POST(req: Request) {
       .eq("id", o.id).eq("status", "rascunho").select("id");
     if (e) return fail(e);
     if (!done?.length) return say("Este pedido já foi tratado. Não registre de novo.");
-    if (charge) return say(`Pedido registrado, e a equipe recebe o aviso agora. Logo depois da sua resposta, o sistema envia sozinho o Pix copia e cola de ${brl(o.total_cents)}. Diga ao cliente que o pedido foi anotado, que o Pix chega na próxima mensagem e que o pedido é confirmado e vai para o preparo depois que ele mandar o comprovante por aqui, em PDF ou print. Não escreva código nem chave Pix, não prometa prazo e não diga que o pagamento foi feito.`);
-    return say("Pedido registrado, e a equipe recebe o aviso agora. Não ofereça Pix agora: a equipe combina o pagamento. Diga ao cliente que a equipe vai confirmar o pedido e combinar o pagamento. Não diga quando isso acontece (nem \"em instantes\") nem que o pagamento foi feito.");
+    const tempo = times(o.delivery);
+    if (charge) return say(`Pedido registrado, e a equipe recebe o aviso agora. Logo depois da sua resposta, o sistema envia sozinho o Pix copia e cola de ${brl(o.total_cents)}. Diga ao cliente que o pedido foi anotado, que o Pix chega na próxima mensagem e que o pedido é confirmado e vai para o preparo depois que ele mandar o comprovante por aqui, em PDF ou print. Não escreva código nem chave Pix e não diga que o pagamento foi feito. ${tempo ? `Se ele perguntar quanto demora, o tempo aproximado, contado depois do comprovante conferido, é: ${tempo}.` : "Não prometa prazo."}`);
+    return say(`Pedido registrado, e a equipe recebe o aviso agora. Não ofereça Pix agora: a equipe combina o pagamento. Diga ao cliente que a equipe vai confirmar o pedido e combinar o pagamento. Não diga quando isso acontece (nem "em instantes") nem que o pagamento foi feito.${tempo ? ` Informe o tempo aproximado, contado depois que a equipe confirmar: ${tempo}.` : ""}`);
   }
 
   if (p.acao === "reenviar_pix") {
@@ -157,7 +163,7 @@ export async function POST(req: Request) {
     const r = parseReading(p.leitura);
     if (!pix || r?.comprovante === false) return NextResponse.json({ comprovante: false });
     const reply = (texto: string) => NextResponse.json({ comprovante: true, texto: `[O cliente enviou um comprovante de pagamento, e o sistema já conferiu. ${texto}]` });
-    const { data, error } = await db.from("agent_orders").select("id, code, total_cents, confirmed_at, paid_at")
+    const { data, error } = await db.from("agent_orders").select("id, code, total_cents, confirmed_at, paid_at, delivery")
       .eq("agent_id", agent.id).eq("contact_jid", p.jid).eq("status", "confirmado").not("pix_requested_at", "is", null)
       .gte("confirmed_at", new Date(Date.now() - 2 * HORAS_VALIDADE * 3600_000).toISOString()).order("confirmed_at", { ascending: false }).limit(5);
     if (error) return fail(error);
@@ -183,7 +189,7 @@ export async function POST(req: Request) {
         .update({ paid_at: paid, receipt_id: check.id, receipt: r, receipt_problem: null, pix_sent_at: paid, notified_at: null, notice_claimed_at: null })
         .eq("id", o.id).is("paid_at", null).select("id");
       if (!e) return reply(done?.length
-        ? `O comprovante bate com o pedido ${o.code}, de ${brl(Number(o.total_cents))}, e o pedido está CONFIRMADO. Agradeça e diga que o comprovante foi conferido e que o pedido está confirmado e vai para o preparo. Não prometa prazo.`
+        ? `O comprovante bate com o pedido ${o.code}, de ${brl(Number(o.total_cents))}, e o pedido está CONFIRMADO. Agradeça e diga que o comprovante foi conferido e que o pedido está confirmado e vai para o preparo. ${times(o.delivery) ? `Informe também o tempo aproximado, contado a partir de agora: ${times(o.delivery)}. Diga que é uma estimativa e não some nem mude os números.` : "Não prometa prazo."}`
         : `O pedido ${o.code} já estava com o pagamento conferido e confirmado. Diga isso ao cliente.`);
       if (e.code !== "23505") return fail(e);
       problems = ["este comprovante já foi usado em outro pedido"];
@@ -196,11 +202,11 @@ export async function POST(req: Request) {
   if (p.acao === "avisos") {
     const { data, error } = await db.rpc("claim_order_notices", { p_agent_id: agent.id });
     if (error) return fail(error);
-    const rows = (data ?? []) as { id: string; code: string; contact_name: string; contact_phone: string; summary: string; confirmation: string | null; total_cents: number; pix_requested_at: string | null; paid_at: string | null; receipt_id: string | null; receipt_problem: string | null }[];
+    const rows = (data ?? []) as { id: string; code: string; contact_name: string; contact_phone: string; summary: string; confirmation: string | null; total_cents: number; pix_requested_at: string | null; paid_at: string | null; delivery: string; receipt_id: string | null; receipt_problem: string | null }[];
     const total = (o: (typeof rows)[number]) => brl(Number(o.total_cents));
     const title = (o: (typeof rows)[number]) => o.paid_at ? `✅ Pedido ${o.code} confirmado: pode preparar` : o.receipt_problem ? `⚠️ Pedido ${o.code}: confira o comprovante` : `🧾 Novo pedido ${o.code}`;
     const next = (o: (typeof rows)[number]) =>
-      o.paid_at ? `💠 Comprovante de ${total(o)} conferido.\nTransação: ${o.receipt_id}\nA conferência é do comprovante, e não do banco. Na dúvida, veja se o valor caiu antes de entregar.`
+      o.paid_at ? `💠 Comprovante de ${total(o)} conferido.${times(o.delivery) ? `\n⏱️ Tempo informado ao cliente: ${times(o.delivery)}.` : ""}\nTransação: ${o.receipt_id}\nA conferência é do comprovante, e não do banco. Na dúvida, veja se o valor caiu antes de entregar.`
       : o.receipt_problem ? `O comprovante não liberou o pedido: ${o.receipt_problem}.\nNão prepare ainda. Veja no banco se ${total(o)} caiu e fale com o cliente.`
       : o.pix_requested_at ? `⏳ Aguardando o pagamento de ${total(o)} por Pix. Não prepare ainda: você recebe outro aviso quando o comprovante for conferido.`
       : "Falta a equipe confirmar com ele e combinar o pagamento.";

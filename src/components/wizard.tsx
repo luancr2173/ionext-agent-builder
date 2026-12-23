@@ -257,6 +257,14 @@ export function Wizard({ initial, agentId: initialId, deployed, initialStep = 0 
                   <Label hint="Vazio = a equipe confirma">Taxa fixa de entrega (R$)</Label>
                   <Input inputMode="decimal" placeholder="Ex.: 8,00 ou 0 para grátis" value={config.orders.deliveryFee} onChange={(e) => set("orders", { deliveryFee: e.target.value })} />
                 </div>
+                <div>
+                  <Label hint="Vazio = não informa">Tempo de preparo</Label>
+                  <Input maxLength={40} placeholder="Ex.: 30 a 40 min" value={config.orders.prepTime ?? ""} onChange={(e) => set("orders", { prepTime: e.target.value })} />
+                </div>
+                <div>
+                  <Label hint="Só o trajeto, depois de pronto">Tempo de entrega</Label>
+                  <Input maxLength={40} placeholder="Ex.: 20 a 30 min" value={config.orders.deliveryTime ?? ""} onChange={(e) => set("orders", { deliveryTime: e.target.value })} />
+                </div>
                 {config.capabilities.includes("pix_charge") && <p className="self-end text-xs text-muted">Sem taxa fixa, pedido para entrega não recebe Pix automático, porque o total ainda pode mudar. Retirada recebe.</p>}
               </Card>
             )}

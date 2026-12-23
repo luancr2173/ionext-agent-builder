@@ -110,7 +110,11 @@ export const agentConfigSchema = z.object({
   orders: z.object({
     /** taxa fixa de entrega em reais; vazio = a equipe confirma */
     deliveryFee: z.string().max(20).default(""),
-  }).default({ deliveryFee: "" }),
+    /** tempos aproximados, como "30 a 40 min"; vazio = o agente não informa */
+    prepTime: z.string().max(40).default(""),
+    /** só o trajeto, contado depois de pronto */
+    deliveryTime: z.string().max(40).default(""),
+  }).default({ deliveryFee: "", prepTime: "", deliveryTime: "" }),
   pix: z.object({
     keyType: z.enum(PIX_KEY_IDS).default("cnpj"),
     key: z.string().max(100).default(""),
