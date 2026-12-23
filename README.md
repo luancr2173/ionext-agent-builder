@@ -81,3 +81,7 @@ PGHOST=/tmp/pg PGPORT=54329 PGUSER=postgres scripts/test-migrations.sh   # só e
 O dono da empresa cria a conta, cadastra a empresa e personaliza a IA em cinco etapas. Tudo é salvo por `app_create_company` e `app_save_agent`. O teste da IA e a contratação ainda não existem no app.
 
 No Supabase Auth, a lista de URLs permitidas precisa ter `https://<domínio>/app/auth`, para onde apontam os links de confirmação e de nova senha. Antes de receber clientes, configure um SMTP próprio: o envio padrão do Supabase é só para teste.
+
+## Pedidos e orçamentos (`order_capture`)
+
+A IA informa itens e quantidades; `/api/tools/orders` busca o preço no catálogo, soma e grava em `agent_orders`. O pedido só é registrado quando a confirmação vem numa mensagem posterior ao resumo. Depois do agente, o fluxo busca pedidos confirmados e avisa o WhatsApp da equipe; se o envio falhar, tenta de novo na próxima mensagem recebida. Item sem preço único e claro no catálogo entra como "preço a confirmar" e fica fora do total.

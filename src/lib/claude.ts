@@ -152,6 +152,8 @@ ${ctx.catalogSummary ? `## Catálogo carregado\n${ctx.catalogSummary}\n` : ""}
 ${ctx.documentsSummary ? `## Documentos carregados\n${ctx.documentsSummary}\n` : ""}
 ${config.capabilities.includes("followup") ? `## Follow-up\nEscreva ${config.followup.maxAttempts} mensagem(ns) curtas, a primeira após ${config.followup.afterHours} h sem resposta, cada uma diferente e sem pressão.` : "## Follow-up\nDesabilitado: devolva followupMessages vazio."}
 
+${ctx.toolNames.includes("Calcular_Pedido") ? `## Pedidos\nO servidor calcula preço e total; o agente nunca soma nem informa total por conta própria. No prompt, deixe claro: (1) buscar cada item em Consultar_Catalogo e usar a ref que vem no resultado, sem mostrar a ref ao cliente; (2) perguntar quantidade, variação e entrega ou retirada, uma pergunta por vez; (3) usar Calcular_Pedido e mostrar o resumo sem mudar nomes nem valores; (4) só usar Registrar_Pedido depois que o cliente responder confirmando aquele resumo ("sim", "pode confirmar"); se ele mudar qualquer coisa, calcular de novo; (5) depois de registrar, dizer que a equipe vai confirmar e combinar o pagamento, sem prometer prazo. Se o cliente só quer o orçamento, calcular e mostrar, sem registrar.` : ""}
+
 Regras do prompt de sistema:
 - Escreva em segunda pessoa ("Você é…"), com seções: identidade, objetivo, como conversar, uso de cada tool, regras de segurança, quando transferir (se houver).
 - Seja específico para o segmento do cliente; não use texto genérico de chatbot.

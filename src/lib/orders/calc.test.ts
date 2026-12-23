@@ -1,0 +1,46 @@
+import { describe, expect, it } from "vitest";
+import { brl, buildLines, parseItems, parsePrice, summarize } from "./calc";
+
+const cat = new Map([
+  ["aaaaaaaa", { ref: "aaaaaaaa", title: "Pizza grande", price: "R$ 59,90" }],
+  ["bbbbbbbb", { ref: "bbbbbbbb", title: "Picanha", price: "R$ 89,90/kg" }],
+  ["cccccccc", { ref: "cccccccc", title: "Bolo sob encomenda", price: "a partir de R$ 80,00" }],
+]);
+
+describe("pedidos", () => {
+  it("só aceita preço único e claro", () => {
+    expect(parsePrice("R$ 59,90")).toEqual({ cents: 5990, unit: "un" });
+    expect(parsePrice("R$ 1.250,00")).toEqual({ cents: 125000, unit: "un" });
+    expect(parsePrice("49.90")).toEqual({ cents: 4990, unit: "un" });
+    expect(parsePrice("R$ 1.250")).toEqual({ cents: 125000, unit: "un" });
+    expect(parsePrice("120 reais")).toEqual({ cents: 12000, unit: "un" });
+    expect(parsePrice("R$ 89,90/kg")).toEqual({ cents: 8990, unit: "kg" });
+    for (const p of [undefined, "", "a partir de R$ 80,00", "R$ 10,00 / R$ 12,00", "3x de R$ 40,00", "de R$ 90 por R$ 70", "sob consulta", "US$ 10,00", "R$ 10,00 atacado", "R$ 0,00", "R$ 12,345"]) expect(parsePrice(p), String(p)).toBeNull();
+  });
+  it("soma sem erro de centavos", () => {
+    const { lines, errors } = buildLines(parseItems("aaaaaaaa | 3 | un | sem cebola\nbbbbbbbb | 1,5 | quilos").items, cat);
+    expect(errors).toEqual([]);
+    const s = summarize(lines, { delivery: "entrega", address: "Asa Norte, 405", notes: "" });
+    expect(s.total).toBe(17970 + 13485);
+    expect(s.text).toContain("Total: R$ 314,55");
+    expect(s.text).toContain("3x Pizza grande: R$ 179,70 (sem cebola)");
+    expect(s.text).toContain("taxa de entrega a confirmar");
+  });
+  it("item sem preço claro fica a confirmar e não entra no total", () => {
+    const s = summarize(buildLines(parseItems("aaaaaaaa|1|un\ncccccccc|1|un").items, cat).lines, { delivery: "retirada", address: "", notes: "" });
+    expect(s.pending).toBe(true);
+    expect(s.text).toContain("Bolo sob encomenda: preço a confirmar");
+    expect(s.text).toContain("Total dos itens com preço: R$ 59,90");
+  });
+  it("recusa ref inventada, quantidade vaga e unidade errada", () => {
+    expect(parseItems("Pizza | 2").errors).toHaveLength(1);
+    expect(parseItems("aaaaaaaa | umas | un").errors).toHaveLength(1);
+    expect(parseItems("aaaaaaaa | 0 | un").errors).toHaveLength(1);
+    expect(parseItems("aaaaaaaa | -2 | un").errors).toHaveLength(1);
+    expect(parseItems("").errors).toHaveLength(1);
+    expect(buildLines(parseItems("dddddddd|1|un").items, cat).errors[0]).toContain("não existe");
+    expect(buildLines(parseItems("bbbbbbbb|2|un").items, cat).errors[0]).toContain("por kg");
+    expect(buildLines(parseItems("aaaaaaaa|1,5|un").items, cat).errors[0]).toContain("inteiro");
+  });
+  it("formata reais", () => expect(brl(123456789)).toBe("R$ 1.234.567,89"));
+});

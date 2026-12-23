@@ -157,7 +157,7 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
   // Números que nunca são clientes: a Julia e quem recebe os avisos deste agente.
   // Fica no fluxo (e não no prompt) para dois agentes nunca conversarem entre si.
   const ignored = [...new Set(
-    [...(input.ignoredNumbers ?? [JULIA_NUMBER]), has("human_handoff") ? config.channel.handoffNumber : ""].map(canonicalPhone).filter(Boolean),
+    [...(input.ignoredNumbers ?? [JULIA_NUMBER]), has("human_handoff") || has("order_capture") ? config.channel.handoffNumber : ""].map(canonicalPhone).filter(Boolean),
   )];
 
   // 1. Entrada
@@ -489,6 +489,7 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
     }, "ai_memory");
   }
 
+  const orders = has("order_capture") && has("catalog_lookup") && input.sources.catalog && !!input.knowledgeCredentialId;
   const desc = (k: string, fallback: string) => safeText(plan.toolDescriptions[k] || fallback);
 
   if (has("website_lookup") && config.knowledge.websiteUrl) {
@@ -523,7 +524,7 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
         genericAuthType: "httpHeaderAuth",
         sendBody: true,
         specifyBody: "json",
-        jsonBody: `={{ JSON.stringify({ scope: '${scope}', query: $fromAI('consulta', 'O que o cliente procura, com nome, marca, categoria ou característica do produto', 'string') }) }}`,
+        jsonBody: `={{ JSON.stringify({ scope: '${scope}', query: $fromAI('consulta', 'O que o cliente procura, com nome, marca, categoria ou característica do produto', 'string')${scope === "catalog" && orders ? ", refs: true" : ""} }) }}`,
         options: {},
       },
       retryOnFail: true,
@@ -534,6 +535,42 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
     knowledgeTool("Consultar_Catalogo", "catalog", "Busca produtos no catálogo oficial: nome, descrição, preço, código, categoria e características. Use sempre antes de informar produto ou preço. Nunca invente preços.");
   if (has("document_lookup") && input.sources.documents)
     knowledgeTool("Consultar_Documentos", "documents", "Busca informações nos documentos internos do cliente (manuais, políticas, regras). Use para dúvidas sobre políticas, prazos, trocas e procedimentos.");
+
+  // Pedidos: a IA informa itens e quantidades; preço, soma e registro ficam no servidor
+  const ordersApi = (jsonBody: string) => ({
+    method: "POST",
+    url: `${input.appUrl}/api/tools/orders`,
+    authentication: "genericCredentialType",
+    genericAuthType: "httpHeaderAuth",
+    sendBody: true,
+    specifyBody: "json",
+    jsonBody,
+    options: { timeout: 20000 },
+  });
+  const ordersCred = () => ({ httpHeaderAuth: { id: input.knowledgeCredentialId!, name: `IONEXT conhecimento ${agentKey}` } });
+  if (orders) {
+    const contact = `jid: ${MSG}.jid, messageId: ${MSG}.messageId`;
+    sub({
+      name: "Calcular_Pedido",
+      type: NODE.httpTool.type,
+      typeVersion: NODE.httpTool.v,
+      credentials: ordersCred(),
+      parameters: {
+        toolDescription: `${desc("Calcular_Pedido", "Monta o pedido ou orçamento e calcula o total com os preços do catálogo.")} Use quando souber os itens e as quantidades, e de novo a cada mudança. Antes, busque cada item em Consultar_Catalogo para ter a ref. Nunca some por conta própria. Esta tool não registra o pedido: mostre o resumo ao cliente e espere ele confirmar.`,
+        ...ordersApi(`={{ JSON.stringify({ acao: 'calcular', ${contact}, phone: ${MSG}.phone, name: ${MSG}.name, itens: $fromAI('itens', 'Um item por linha, no formato: ref | quantidade | unidade | observação. A ref tem 8 caracteres e vem do catálogo. Exemplo: 1a2b3c4d | 2 | un | sem cebola', 'string'), entrega: $fromAI('entrega', 'entrega, retirada ou a combinar', 'string'), endereco: $fromAI('endereco', 'Endereço de entrega dito pelo cliente. Vazio se não for entrega', 'string'), observacao: $fromAI('observacao', 'Observação geral do pedido. Vazio se não houver', 'string') }) }}`),
+      },
+    }, "ai_tool");
+    sub({
+      name: "Registrar_Pedido",
+      type: NODE.httpTool.type,
+      typeVersion: NODE.httpTool.v,
+      credentials: ordersCred(),
+      parameters: {
+        toolDescription: `${desc("Registrar_Pedido", "Registra o pedido e avisa a equipe.")} REGRA PRINCIPAL: só use depois que o cliente viu o resumo de Calcular_Pedido e respondeu confirmando aquele resumo. Vale sempre o último resumo calculado. Não use se ele só pediu preço ou orçamento, se mudou algum item ou se a resposta for vaga: pergunte. Só diga que o pedido foi registrado se o retorno disser isso.`,
+        ...ordersApi(`={{ JSON.stringify({ acao: 'registrar', ${contact}, confirmacao: $fromAI('confirmacao', 'Cópia exata da frase em que o cliente confirmou o resumo', 'string') }) }}`),
+      },
+    }, "ai_tool");
+  }
 
   if (has("web_search")) {
     sub({
@@ -670,6 +707,48 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
   );
   fallback.position = [agent.position[0] + 240, -200];
   g.link(agent, fallback, "main", 1);
+
+  // Pedido confirmado: quem avisa a equipe é o fluxo, não a IA. Roda também se o agente falhar depois de registrar.
+  if (orders) {
+    const at = (i: number): [number, number] => [agent.position[0] + 240 * i, -400];
+    const pending = g.add({
+      name: "Pedidos para avisar",
+      type: NODE.http.type,
+      typeVersion: NODE.http.v,
+      position: at(1),
+      credentials: ordersCred(),
+      parameters: ordersApi("={{ JSON.stringify({ acao: 'avisos' }) }}"),
+      executeOnce: true,
+      retryOnFail: true,
+      maxTries: 3,
+      waitBetweenTries: 1500,
+    });
+    const hasOrder = g.add({
+      name: "Tem pedido novo?",
+      type: NODE.if.type,
+      typeVersion: NODE.if.v,
+      position: at(2),
+      parameters: boolIf("={{ !!$json.id }}"),
+    });
+    const notify = g.add({
+      ...evolutionSend(input, "Avisa a equipe do pedido", `={{ ${BODY}.instance }}`, config.channel.handoffNumber.replace(/\D/g, ""), "={{ $json.texto }}"),
+      position: at(3),
+    });
+    const done = g.add({
+      name: "Marca pedido avisado",
+      type: NODE.http.type,
+      typeVersion: NODE.http.v,
+      position: at(4),
+      credentials: ordersCred(),
+      parameters: ordersApi("={{ JSON.stringify({ acao: 'avisado', id: $('Tem pedido novo?').item.json.id }) }}"),
+      retryOnFail: true,
+      maxTries: 3,
+      waitBetweenTries: 1500,
+    });
+    g.link(agent, pending);
+    g.link(agent, pending, "main", 1);
+    g.chain(pending, hasOrder, notify, done);
+  }
 
   if (usesLeads) {
     const mark = g.add({

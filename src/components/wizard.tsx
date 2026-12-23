@@ -5,7 +5,7 @@ import Link from "next/link";
 import {
   ArrowLeft, ArrowRight, Check, Globe, GitBranch, HardDrive, Database, Webhook, NotebookPen, MessageCircle, MessagesSquare, Send, Sparkles, Rocket, AlertTriangle, KeyRound,
 } from "lucide-react";
-import { CAPABILITIES, CHANNELS, CREDENTIALS, emptyConfig, requiredCredentials, type AgentConfig, type CredentialKey } from "@/lib/agent-config";
+import { CAPABILITIES, CHANNELS, CREDENTIALS, emptyConfig, orderProblems, requiredCredentials, type AgentConfig, type CredentialKey } from "@/lib/agent-config";
 import { previewArchitecture } from "@/lib/steps";
 import { api, Button, Card, cx, Input, Label, Switch, Textarea, useToast } from "./ui";
 import { Uploader, useSources } from "./sources";
@@ -44,6 +44,7 @@ export function Wizard({ initial, agentId: initialId, deployed, initialStep = 0 
     if (caps.has("catalog_lookup") && !hasCatalog) p.push("Consulta de catálogo ativa sem catálogo processado.");
     if (caps.has("document_lookup") && !hasDocs) p.push("Análise de documentos ativa sem documento processado.");
     if (caps.has("website_lookup") && !config.knowledge.websiteUrl) p.push("Consulta ao site ativa sem endereço do site.");
+    p.push(...orderProblems(config));
     if (!config.channel.evolutionInstance) p.push("Informe a instância da Evolution API.");
     if (busy) p.push("Aguarde o processamento dos arquivos.");
     if (integrations) {
@@ -287,8 +288,8 @@ export function Wizard({ initial, agentId: initialId, deployed, initialStep = 0 
                 <Input placeholder="ex.: loja-suplementos" value={config.channel.evolutionInstance} onChange={(e) => set("channel", { evolutionInstance: e.target.value.trim() })} />
               </div>
               <div>
-                <Label hint="Recebe avisos de transferência">WhatsApp da equipe</Label>
-                <Input placeholder="5561999999999" value={config.channel.handoffNumber} onChange={(e) => set("channel", { handoffNumber: e.target.value.replace(/[^\d]/g, "") })} disabled={!config.capabilities.includes("human_handoff")} />
+                <Label hint="Recebe transferências e pedidos">WhatsApp da equipe</Label>
+                <Input placeholder="5561999999999" value={config.channel.handoffNumber} onChange={(e) => set("channel", { handoffNumber: e.target.value.replace(/[^\d]/g, "") })} disabled={!config.capabilities.includes("human_handoff") && !config.capabilities.includes("order_capture")} />
               </div>
               <div>
                 <Label hint="Via OpenRouter, como a Julia">Modelo de linguagem</Label>

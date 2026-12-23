@@ -21,6 +21,7 @@ export type CapabilityId =
   | "document_lookup"
   | "website_lookup"
   | "scheduling"
+  | "order_capture"
   | "audio_transcription"
   | "image_understanding"
   | "memory"
@@ -59,6 +60,7 @@ export const CAPABILITIES: Capability[] = [
   { id: "human_handoff", label: "Transferência para humano", description: "Pausa o agente para o contato e avisa a equipe.", group: "atendimento", available: true, requires: ["postgres"] },
   { id: "followup", label: "Follow-up automático", description: "Retoma contatos que pararam de responder, com limite de tentativas.", group: "operacao", available: true, requires: ["postgres", "evolution"] },
   { id: "scheduling", label: "Agendamento de reuniões", description: "Verifica horários livres e marca eventos no Google Agenda.", group: "operacao", available: true, requires: ["googleCalendar"] },
+  { id: "order_capture", label: "Pedidos e orçamentos", description: "Monta o pedido com os preços do catálogo, soma no servidor, pede a confirmação do cliente e avisa a equipe. Precisa de catálogo com preços e do WhatsApp da equipe.", group: "operacao", available: true, requires: ["evolution"], needsSource: ["catalog_pdf"] },
   { id: "send_media", label: "Envio de imagens e arquivos", description: "Envia imagens, PDFs e outros arquivos por URL no WhatsApp.", group: "operacao", available: true, requires: [] },
   { id: "stock_lookup", label: "Consulta de estoque", description: "Depende de uma fonte de estoque (planilha, banco ou ERP).", group: "integracoes", available: false, requires: [] },
   { id: "database_query", label: "Consulta a banco de dados", description: "Consultas somente leitura ao banco do cliente.", group: "integracoes", available: false, requires: [] },
@@ -126,6 +128,15 @@ export function emptyConfig(): AgentConfig {
 export function selectedCapabilities(config: AgentConfig): Capability[] {
   const set = new Set(config.capabilities);
   return CAPABILITIES.filter((c) => c.available && set.has(c.id));
+}
+
+/** O que falta para o agente poder montar pedidos */
+export function orderProblems(config: AgentConfig): string[] {
+  if (!config.capabilities.includes("order_capture")) return [];
+  return [
+    config.capabilities.includes("catalog_lookup") ? "" : "Pedidos e orçamentos precisa da Consulta de catálogo ligada.",
+    config.channel.handoffNumber.replace(/\D/g, "").length >= 12 ? "" : "Pedidos e orçamentos precisa do WhatsApp da equipe, com 55 e DDD.",
+  ].filter(Boolean);
 }
 
 /** Credenciais do n8n que este agente precisa */

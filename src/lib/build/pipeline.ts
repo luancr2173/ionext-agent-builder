@@ -2,7 +2,7 @@ import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { supabaseAdmin } from "../supabase/server";
 import { env } from "../env";
-import { agentConfigSchema, CREDENTIALS, requiredCredentials, type AgentConfig, type CredentialKey } from "../agent-config";
+import { agentConfigSchema, CREDENTIALS, orderProblems, requiredCredentials, type AgentConfig, type CredentialKey } from "../agent-config";
 import { engineerModel, normalizePlan, planAgent, planPrompt, PLAN_SCHEMA, PLAN_SYSTEM } from "../claude";
 import { assembleWorkflow, patchSystemPrompt } from "../n8n/assemble";
 import { validateWorkflow } from "../n8n/validate";
@@ -64,6 +64,9 @@ export async function runBuild(buildId: string) {
     if (config.capabilities.includes("document_lookup") && !docs.length) throw new Error("Análise de documentos está ativa, mas nenhum documento foi processado.");
     if (config.capabilities.includes("website_lookup") && !config.knowledge.websiteUrl) throw new Error("Consulta ao site está ativa, mas o endereço do site não foi informado.");
 
+    const orders = orderProblems(config);
+    if (orders.length) throw new Error(orders.join(" "));
+
     const missing = requiredCredentials(config).filter((k) => !env.credentialId(k));
     if (missing.length) throw new Error(`Conecte no n8n e informe o id das credenciais: ${missing.map((k) => `${CREDENTIALS[k].label} (${CREDENTIALS[k].env})`).join("; ")}`);
     if (!env.n8nUrl() || !env.n8nKey()) throw new Error("Defina N8N_API_URL e N8N_API_KEY.");
@@ -106,6 +109,8 @@ export async function runBuild(buildId: string) {
       const cats = [...new Set((sample ?? []).map((s) => (s.data as { category?: string })?.category).filter(Boolean))].slice(0, 15);
       catalogSummary = `${productStats.products} produtos (${productStats.withPrice} com preço). Categorias: ${cats.join(", ") || "não identificadas"}. Exemplos: ${(sample ?? []).slice(0, 12).map((s) => s.title).join("; ")}.`;
     }
+    if (config.capabilities.includes("order_capture") && productStats.withPrice < productStats.products)
+      await log("analyzing", `${productStats.products - productStats.withPrice} de ${productStats.products} produtos estão sem preço no catálogo: nos pedidos, eles entram como "preço a confirmar".`, "warn");
     const toolNames = toolNamesFor(config, { catalog: catalog.length > 0, documents: docs.length > 0 });
     const planCtx = { toolNames, catalogSummary, documentsSummary: docs.length ? docs.map((d) => d.name).join(", ") : undefined };
     let plan: AgentPlan;
@@ -160,7 +165,7 @@ export async function runBuild(buildId: string) {
         errorWorkflowId: env.n8nErrorWorkflowId(),
         ignoredNumbers: env.ignoredNumbers(),
       });
-      await log("building", `O agente ignora mensagens da Julia${config.capabilities.includes("human_handoff") && config.channel.handoffNumber ? ` e do número da equipe (${config.channel.handoffNumber}). Para testar, use outro número` : ""}.`);
+      await log("building", `O agente ignora mensagens da Julia${(config.capabilities.includes("human_handoff") || config.capabilities.includes("order_capture")) && config.channel.handoffNumber ? ` e do número da equipe (${config.channel.handoffNumber}). Para testar, use outro número` : ""}.`);
       await log("building", `Workflow montado com ${workflow.nodes.length} nós: ${workflow.nodes.map((n) => n.name).join(", ")}.`);
     }
 
@@ -267,6 +272,7 @@ export function toolNamesFor(config: AgentConfig, sources: { catalog: boolean; d
   if (c.has("document_lookup") && sources.documents) t.push("Consultar_Documentos");
   if (c.has("web_search")) t.push("Pesquisar_Internet");
   if (c.has("scheduling")) t.push("Verificar_Disponibilidade", "Agendar_Reuniao");
+  if (c.has("order_capture") && c.has("catalog_lookup") && sources.catalog) t.push("Calcular_Pedido", "Registrar_Pedido");
   if (c.has("human_handoff")) t.push("Transferir_Para_Humano", ...(config.channel.handoffNumber ? ["Avisar_Equipe"] : []));
   if (c.has("send_media")) t.push("Enviar_Arquivo");
   return t;

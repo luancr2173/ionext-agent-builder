@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentConfigSchema, CAPABILITIES } from "../agent-config";
+import { agentConfigSchema, CAPABILITIES, orderProblems } from "../agent-config";
 import { assembleWorkflow, JULIA_NUMBER, patchSystemPrompt } from "./assemble";
 import { validateWorkflow } from "./validate";
 import type { AgentPlan } from "./types";
@@ -147,6 +147,39 @@ describe("assembleWorkflow", () => {
         const incoming = Object.values(wf.connections).flatMap((x) => (x.main ?? []).flat()).filter((t) => t?.node === "Salva mensagem no buffer");
         expect(incoming.length).toBe(c.length + 1);
       }
+    });
+  });
+
+  describe("pedidos e orçamentos", () => {
+    const wf = () => build(["catalog_lookup", "order_capture", "memory"]);
+    it("monta as tools, o aviso à equipe e ignora o número da equipe", () => {
+      const w = wf();
+      expect(validateWorkflow(w)).toMatchObject({ errors: [], warnings: [] });
+      const names = w.nodes.map((n) => n.name);
+      expect(names).toEqual(expect.arrayContaining(["Calcular_Pedido", "Registrar_Pedido", "Pedidos para avisar", "Avisa a equipe do pedido", "Marca pedido avisado"]));
+      const agent = w.nodes.find((n) => n.type.endsWith(".agent"))!;
+      // avisa também quando o agente falha depois de registrar
+      expect(w.connections[agent.name].main!.every((out) => out!.some((t) => t.node === "Pedidos para avisar"))).toBe(true);
+      expect(String(w.nodes.find((n) => n.name === "Dados da mensagem")!.parameters.jsCode)).toContain('"556199999999"');
+    });
+    it("contato e mensagem vêm do fluxo, e a IA não informa preço", () => {
+      const calc = String(wf().nodes.find((n) => n.name === "Calcular_Pedido")!.parameters.jsonBody);
+      expect(calc).toContain("$('Dados da mensagem').first().json.messageId");
+      expect(calc).not.toMatch(/fromAI\('(preco|valor|total|telefone)/);
+    });
+    it("a regra de confirmação vale mesmo se o plano trocar a descrição", () => {
+      expect(String(wf().nodes.find((n) => n.name === "Registrar_Pedido")!.parameters.toolDescription)).toContain("só use depois que o cliente viu o resumo");
+    });
+    it("o catálogo só mostra a ref para quem monta pedidos", () => {
+      const q = (w: ReturnType<typeof build>) => String(w.nodes.find((n) => n.name === "Consultar_Catalogo")!.parameters.jsonBody);
+      expect(q(wf())).toContain("refs: true");
+      expect(q(build(["catalog_lookup"]))).not.toContain("refs");
+    });
+    it("exige catálogo e WhatsApp da equipe", () => {
+      const cfg = (caps: string[], n: string) => agentConfigSchema.parse({ identity: { agentName: "a", clientName: "b" }, capabilities: caps, channel: { type: "whatsapp", evolutionInstance: "x", handoffNumber: n } });
+      expect(orderProblems(cfg(["order_capture"], ""))).toHaveLength(2);
+      expect(orderProblems(cfg(["order_capture", "catalog_lookup"], "5561999999999"))).toEqual([]);
+      expect(orderProblems(cfg([], ""))).toEqual([]);
     });
   });
 

@@ -24,9 +24,13 @@ export function previewArchitecture(config: AgentConfig, sources: { catalog: boo
   if (c.has("document_lookup")) tools.push(sources.documents ? "Consultar_Documentos" : "Consultar_Documentos (falta documento)");
   if (c.has("web_search")) tools.push("Pesquisar_Internet");
   if (c.has("scheduling")) tools.push("Verificar_Disponibilidade", "Agendar_Reuniao");
+  if (c.has("order_capture") && sources.catalog) tools.push("Calcular_Pedido", "Registrar_Pedido");
   if (c.has("human_handoff")) tools.push("Transferir_Para_Humano", ...(config.channel.handoffNumber ? ["Avisar_Equipe"] : []));
   if (c.has("send_media")) tools.push("Enviar_Arquivo");
   const support = ["Modelo (OpenRouter)", ...(c.has("memory") ? ["Memória da conversa (Postgres)"] : [])];
-  const extra = c.has("followup") ? ["Follow-up a cada hora (até " + config.followup.maxAttempts + " tentativas)"] : [];
+  const extra = [
+    ...(c.has("order_capture") ? ["Pedido confirmado → avisa a equipe no WhatsApp"] : []),
+    ...(c.has("followup") ? ["Follow-up a cada hora (até " + config.followup.maxAttempts + " tentativas)"] : []),
+  ];
   return { flow, tools, support, extra };
 }
