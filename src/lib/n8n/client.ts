@@ -62,6 +62,8 @@ async function callOnce<T>(method: string, path: string, body?: unknown): Promis
 
 export type N8nWorkflowRecord = N8nWorkflow & { id: string; active: boolean; updatedAt?: string };
 
+export type Execution = { id: string; status: string; startedAt?: string };
+
 export const n8n = {
   ping: () => call<{ data: unknown[] }>("GET", "/workflows?limit=1"),
   getWorkflow: (id: string) => call<N8nWorkflowRecord>("GET", `/workflows/${id}`),
@@ -73,10 +75,9 @@ export const n8n = {
   createCredential: (name: string, type: string, data: Record<string, unknown>) =>
     call<{ id: string; name: string }>("POST", "/credentials", { name, type, data }),
   deleteCredential: (id: string) => call<unknown>("DELETE", `/credentials/${id}`),
-  lastExecution: async (workflowId: string) => {
-    const r = await call<{ data: { id: string; status: string; startedAt: string }[] }>("GET", `/executions?workflowId=${workflowId}&limit=1`);
-    return (r.data[0] as { id: string; status: string; startedAt: string } | undefined) ?? null;
-  },
+  /** últimas execuções, da mais nova para a mais antiga (o n8n só lista as que já terminaram) */
+  executions: async (workflowId: string, limit = 10) =>
+    (await call<{ data: Execution[] }>("GET", `/executions?workflowId=${workflowId}&limit=${limit}`)).data,
   executionError: async (id: string) => {
     const r = await call<{ data?: { resultData?: { error?: { message?: string; node?: { name?: string } } } } }>("GET", `/executions/${id}?includeData=true`);
     const err = r.data?.resultData?.error;
@@ -85,3 +86,9 @@ export const n8n = {
   editorUrl: (id: string) => `${base().url}/workflow/${id}`,
   webhookUrl: (path: string) => `${base().url}/webhook/${path}`,
 };
+
+/** Resultado da verificação: só vale execução posterior a `afterId`, para não confundir com falhas antigas. */
+export function smokeResult(executions: Execution[], afterId: number): Execution | null {
+  const fresh = executions.filter((e) => Number(e.id) > afterId && !["running", "new", "waiting"].includes(e.status));
+  return fresh.find((e) => e.status === "success") ?? fresh[0] ?? null;
+}

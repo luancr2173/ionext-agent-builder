@@ -6,7 +6,7 @@ import { agentConfigSchema, CREDENTIALS, orderProblems, requiredCredentials, typ
 import { engineerModel, normalizePlan, planAgent, planPrompt, PLAN_SCHEMA, PLAN_SYSTEM } from "../claude";
 import { assembleWorkflow, patchSystemPrompt } from "../n8n/assemble";
 import { validateWorkflow } from "../n8n/validate";
-import { n8n, N8nError } from "../n8n/client";
+import { n8n, N8nError, smokeResult, type Execution } from "../n8n/client";
 import type { AgentPlan, N8nWorkflow } from "../n8n/types";
 import { evolution } from "../evolution";
 import { SMOKE_PREFIX } from "../n8n/assemble";
@@ -236,16 +236,16 @@ export async function runBuild(buildId: string) {
 
     // Teste de fumaça: manda uma mensagem de verificação (ignorada pelo agente) e confere a execução no n8n
     if (shouldBeActive) {
+      const before = Number((await n8n.executions(workflowId, 1))[0]?.id ?? 0);
       await fetch(webhookUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ event: "messages.upsert", instance: config.channel.evolutionInstance, data: { key: { remoteJid: "0@s.whatsapp.net", fromMe: false, id: `${SMOKE_PREFIX}${Date.now()}` }, pushName: "Agent Builder", message: { conversation: "verificação" } } }),
       }).then((r) => { if (!r.ok) throw new Error(`O webhook do agente não respondeu (${r.status}).`); });
-      let exec: { id: string; status: string } | null = null;
-      for (let i = 0; i < 8; i++) {
+      let exec: Execution | null = null;
+      for (let i = 0; i < 12 && !exec; i++) {
         await new Promise((r) => setTimeout(r, 2000));
-        exec = await n8n.lastExecution(workflowId);
-        if (exec && exec.status !== "running" && exec.status !== "new" && exec.status !== "waiting") break;
+        exec = smokeResult(await n8n.executions(workflowId), before);
       }
       if (!exec) throw new Error("O n8n não registrou a execução de verificação. Confira se o workflow está ativo.");
       if (exec.status !== "success") {
@@ -287,7 +287,7 @@ export async function runBuild(buildId: string) {
     const msg = (e as Error).message ?? String(e);
     await log("error", msg, "error", e instanceof N8nError ? e.body : undefined);
     await db.from("builds").update({ status: "error", error: msg, finished_at: new Date().toISOString() }).eq("id", buildId);
-    await db.from("agents").update({ status: agent.n8n_workflow_id ? agent.status : "error", updated_at: new Date().toISOString() }).eq("id", agent.id);
+    await db.from("agents").update({ status: agent.n8n_workflow_id && agent.status !== "building" ? agent.status : "error", updated_at: new Date().toISOString() }).eq("id", agent.id);
   }
 }
 
