@@ -9,7 +9,7 @@ export type CredentialKey = "openrouter" | "gemini" | "postgres" | "evolution" |
 
 export const CREDENTIALS: Record<CredentialKey, { label: string; env: string; n8nType: string; help: string }> = {
   openrouter: { label: "OpenRouter (modelo de linguagem)", env: "N8N_CRED_OPENROUTER_ID", n8nType: "openRouterApi", help: "A mesma credencial OpenRouter da Julia." },
-  gemini: { label: "Google Gemini (transcrição de áudio)", env: "N8N_CRED_GEMINI_ID", n8nType: "googlePalmApi", help: "A mesma credencial Gemini que a Julia usa para transcrever áudios." },
+  gemini: { label: "Google Gemini (áudio e imagem)", env: "N8N_CRED_GEMINI_ID", n8nType: "googlePalmApi", help: "A mesma credencial Gemini que a Julia usa para transcrever áudios e ler fotos." },
   postgres: { label: "Postgres (memória e buffer de mensagens)", env: "N8N_CRED_POSTGRES_ID", n8nType: "postgres", help: "Banco usado pela Julia para agrupar mensagens e guardar o histórico." },
   evolution: { label: "Evolution API (WhatsApp)", env: "N8N_CRED_EVOLUTION_ID", n8nType: "evolutionApi", help: "Credencial do nó Evolution API usada pela Julia para enviar mensagens." },
   googleCalendar: { label: "Google Agenda", env: "N8N_CRED_GOOGLE_CALENDAR_ID", n8nType: "googleCalendarOAuth2Api", help: "Credencial OAuth do Google Agenda usada para marcar reuniões." },
@@ -22,6 +22,7 @@ export type CapabilityId =
   | "website_lookup"
   | "scheduling"
   | "audio_transcription"
+  | "image_understanding"
   | "memory"
   | "human_handoff"
   | "followup"
@@ -53,6 +54,7 @@ export const CAPABILITIES: Capability[] = [
   { id: "web_search", label: "Pesquisa na internet", description: "Pesquisa na web quando a resposta não está nas fontes do cliente.", group: "conhecimento", available: true, requires: ["jina"] },
   { id: "memory", label: "Memória de conversas", description: "Guarda o histórico de cada contato no Postgres.", group: "atendimento", available: true, requires: ["postgres"], default: true },
   { id: "audio_transcription", label: "Transcrição de áudios", description: "Transcreve áudios do WhatsApp antes de responder.", group: "atendimento", available: true, requires: ["gemini"], default: true },
+  { id: "image_understanding", label: "Leitura de imagens", description: "Entende fotos, prints e comprovantes que o cliente envia, como a Julia. Nunca confirma pagamento pela foto.", group: "atendimento", available: true, requires: ["gemini"] },
   { id: "bot_guard", label: "Proteção contra robôs", description: "Ignora respostas automáticas e outros bots, como o “É bot do outro lado?” da Julia.", group: "atendimento", available: true, requires: [], default: true },
   { id: "human_handoff", label: "Transferência para humano", description: "Pausa o agente para o contato e avisa a equipe.", group: "atendimento", available: true, requires: ["postgres"] },
   { id: "followup", label: "Follow-up automático", description: "Retoma contatos que pararam de responder, com limite de tentativas.", group: "operacao", available: true, requires: ["postgres", "evolution"] },

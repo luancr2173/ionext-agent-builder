@@ -257,7 +257,7 @@ function Horarios({ c, mudar, erroAvisos }: { c: ConfigCliente; mudar: Mudar; er
 }
 
 const ICONE_FUNCAO: Record<string, LucideIcon> = { agendamento: CalendarDays, followup: Clock, audio_imagem: Mic, pedidos: ShoppingBag, pagamento: CreditCard, canais: Globe };
-const APOIO_FUNCAO: Record<string, string> = { agendamento: "Marca direto na sua agenda", followup: "Chama de volta quem parou de responder" };
+const APOIO_FUNCAO: Record<string, string> = { agendamento: "Marca direto na sua agenda", followup: "Chama de volta quem parou de responder", audio_imagem: "Ouve áudios e entende as fotos do cliente" };
 function Funcoes({ c, mudar, funcoes, precos }: { c: ConfigCliente; mudar: Mudar; funcoes: Funcao[]; precos: { preco_base: number; preco_funcao: number } }) {
   return (
     <>

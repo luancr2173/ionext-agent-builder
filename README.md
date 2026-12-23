@@ -19,7 +19,7 @@ Interface (Next.js) ──► Backend (rotas /api, Vercel)
 2. Leitura dos dados da mensagem.
 3. Filtros: mensagem própria, grupo, robô ou resposta automática, número da Julia e número da equipe que recebe os avisos.
 4. Pausa de atendimento humano, se ativa.
-5. Transcrição de áudio, se ativa.
+5. Transcrição de áudio e leitura de imagem, se ativas. Sem elas, o agente pede para o cliente escrever.
 6. Buffer no Postgres com pausa de 7 s, checagem de "é a última mensagem?" e agrupamento.
 7. "Digitando…".
 8. AI Agent, com modelo, memória e tools.

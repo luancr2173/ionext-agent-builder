@@ -16,6 +16,7 @@ export function previewArchitecture(config: AgentConfig, sources: { catalog: boo
   const flow: string[] = ["Mensagem recebida (Evolution)", "Dados da mensagem", c.has("bot_guard") ? "Deve responder? (não é bot)" : "Deve responder?", "Prepara tabelas"];
   if (c.has("human_handoff")) flow.push("Atendimento pausado?");
   if (c.has("audio_transcription")) flow.push("É áudio? → Baixar, converter e transcrever");
+  if (c.has("image_understanding")) flow.push("É imagem? → Baixar, converter e ler a foto");
   flow.push("Buffer + pausa de 7 s + agrupa mensagens", "Digitando… (Evolution)", `Agente ${config.identity.agentName || ""}`.trim(), "Divide resposta", "Envia resposta (Evolution)");
   const tools: string[] = [];
   if (c.has("website_lookup") && config.knowledge.websiteUrl) tools.push("Consultar_Site");
