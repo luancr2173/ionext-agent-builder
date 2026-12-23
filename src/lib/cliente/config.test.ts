@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { apresentacao, exemploDeFala, lacunas, lerConfig, mascaraTelefone, normalizarSite, pagamentoPorExtenso, perguntasDoRamo, telefoneValido } from "./config";
+import { alternarFuncao, apresentacao, errosDeVenda, exemploDeFala, lacunas, lerConfig, mascaraTelefone, normalizarSite, pagamentoPorExtenso, perguntasDoRamo, telefoneValido } from "./config";
 
 describe("configuração do cliente", () => {
   it("abre com valores padrão mesmo se o banco vier vazio ou estranho", () => {
@@ -44,5 +44,27 @@ describe("configuração do cliente", () => {
   });
   it("lista o que falta", () => {
     expect(lacunas(lerConfig({}))).toEqual(["catálogo ou site", "endereço", "formas de pagamento"]);
+    expect(lacunas(lerConfig({ funcoes: ["pedidos"], site: "https://a.com" }))[0]).toBe("catálogo em PDF com os preços");
+  });
+
+  it("quem já tinha configuração salva não perde nada com os campos novos", () => {
+    const c = lerConfig({ etapa: 5, funcoes: ["followup"], endereco: "Rua 1" });
+    expect(c).toMatchObject({ etapa: 5, funcoes: ["followup"], endereco: "Rua 1", pedidos: { taxa: "", preparo: "", entrega: "" }, pix: { chave: "" } });
+    expect(errosDeVenda(c)).toEqual({});
+  });
+  it("Pix liga os pedidos, e desligar os pedidos desliga o Pix", () => {
+    expect(alternarFuncao(["followup"], "pagamento", true)).toEqual(["followup", "pedidos", "pagamento"]);
+    expect(alternarFuncao(["pedidos"], "pagamento", true)).toEqual(["pedidos", "pagamento"]);
+    expect(alternarFuncao(["followup", "pedidos", "pagamento"], "pedidos", false)).toEqual(["followup"]);
+    expect(alternarFuncao(["pedidos", "pagamento"], "pagamento", false)).toEqual(["pedidos"]);
+  });
+  it("confere taxa e chave Pix só das funções ligadas", () => {
+    const pix = { tipo: "cpf", chave: "529.982.247-25", nome: "Loja", cidade: "Brasília" } as const;
+    const c = (p: object) => lerConfig({ funcoes: ["pedidos", "pagamento"], pix, ...p });
+    expect(errosDeVenda(c({}))).toEqual({});
+    expect(errosDeVenda(c({ pix: undefined }))).toMatchObject({ chave: "Digite a sua chave Pix.", recebedor: expect.any(String), cidade: expect.any(String) });
+    expect(errosDeVenda(c({ pix: { ...pix, tipo: "cnpj" } })).chave).toMatch(/não confere/);
+    expect(errosDeVenda(c({ pedidos: { taxa: "depende", preparo: "", entrega: "" } })).taxa).toBeTruthy();
+    expect(errosDeVenda(c({ funcoes: [], pix: undefined, pedidos: { taxa: "depende", preparo: "", entrega: "" } }))).toEqual({});
   });
 });

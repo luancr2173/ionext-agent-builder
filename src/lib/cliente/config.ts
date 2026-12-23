@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { parseFee } from "../orders/calc";
+import { PIX_KEY_IDS, normalizePixKey, pixProblems } from "../orders/pix";
 
 /** Configuração que o próprio cliente preenche no app (coluna company_agents.config). */
 export const RAMOS = [
@@ -71,6 +73,10 @@ export const configCliente = z.object({
   transferir: z.object({ pedir: z.boolean(), reclamacao: z.boolean(), naoSabe: z.boolean() }).default({ pedir: true, reclamacao: true, naoSabe: true }),
   avisos: texto(20).default(""),
   funcoes: z.array(texto(40)).max(20).default([]),
+  /** função "pedidos"; vazio = a equipe confirma a taxa e a IA não informa o tempo. Mesmos campos de orders no Builder */
+  pedidos: z.object({ taxa: texto(20), preparo: texto(40), entrega: texto(40) }).default({ taxa: "", preparo: "", entrega: "" }),
+  /** função "pagamento": conta que recebe. Mesmos campos de pix no Builder */
+  pix: z.object({ tipo: z.enum(PIX_KEY_IDS), chave: texto(100), nome: texto(80), cidade: texto(60) }).default({ tipo: "cnpj", chave: "", nome: "", cidade: "" }),
 });
 export type ConfigCliente = z.infer<typeof configCliente>;
 
@@ -120,11 +126,33 @@ export function pagamentoPorExtenso(c: Pick<ConfigCliente, "formas" | "parcelas"
   return t && t[0].toUpperCase() + t.slice(1);
 }
 
+/** A cobrança por Pix depende dos pedidos: ligar uma liga a outra, e desligar os pedidos desliga as duas. */
+export function alternarFuncao(funcoes: string[], slug: string, ligar: boolean): string[] {
+  if (ligar) return [...new Set([...funcoes, ...(slug === "pagamento" ? ["pedidos"] : []), slug])];
+  return funcoes.filter((f) => f !== slug && !(slug === "pedidos" && f === "pagamento"));
+}
+
+export type ErrosVenda = { taxa?: string; chave?: string; recebedor?: string; cidade?: string };
+/** Só confere os campos das funções ligadas. */
+export function errosDeVenda(c: Pick<ConfigCliente, "funcoes" | "pedidos" | "pix">): ErrosVenda {
+  const e: ErrosVenda = {};
+  if (c.funcoes.includes("pedidos") && parseFee(c.pedidos.taxa) === undefined) e.taxa = "Escreva só o valor, como 8,00.";
+  if (c.funcoes.includes("pagamento")) {
+    const falta = pixProblems({ keyType: c.pix.tipo, key: c.pix.chave, receiverName: c.pix.nome, city: c.pix.cidade }).join(" ");
+    if (!c.pix.chave.trim()) e.chave = "Digite a sua chave Pix.";
+    else if (!normalizePixKey(c.pix.tipo, c.pix.chave)) e.chave = "Esta chave não confere com o tipo escolhido.";
+    if (falta.includes("nome do recebedor")) e.recebedor = "Digite o nome de quem recebe.";
+    if (falta.includes("cidade do recebedor")) e.cidade = "Digite a cidade.";
+  }
+  return e;
+}
+
 /** O que falta para a IA responder bem; não impede de continuar. */
 export function lacunas(c: ConfigCliente): string[] {
   const semResposta = c.perguntas.filter((x) => !x.r.trim()).length;
   return [
-    !c.catalogo && !c.site ? "catálogo ou site" : "",
+    // o pedido usa os preços do PDF: só o site não basta
+    c.funcoes.includes("pedidos") && !c.catalogo ? "catálogo em PDF com os preços" : !c.catalogo && !c.site ? "catálogo ou site" : "",
     !c.endereco.trim() ? "endereço" : "",
     !pagamentoPorExtenso(c) ? "formas de pagamento" : "",
     semResposta ? (semResposta === 1 ? "1 pergunta sem resposta" : `${semResposta} perguntas sem resposta`) : "",

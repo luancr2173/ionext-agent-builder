@@ -1,9 +1,10 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Bot, CalendarDays, Check, ChevronDown, Clock, CreditCard, Dumbbell, FileText, Globe, MessagesSquare, Mic, Plus, Scissors, Shapes, ShoppingBag, Stethoscope, Store, Trash2, TriangleAlert, Utensils, Wrench, type LucideIcon } from "lucide-react";
 import { AreaTexto, Bolha, Botao, Campo, Conteudo, Erro, Interruptor, Lista, Pilulas, PilulasVarias, Progresso, Rodape, Titulo } from "./ui";
-import { CARGOS, ETAPAS, FORMAS, JEITOS, RAMOS, configCliente, exemploDeFala, lacunas, mascaraTelefone, normalizarSite, pagamentoPorExtenso, perguntasDoRamo, reais, soDigitos, telefoneValido, type ConfigCliente, type Etapa, type RamoId } from "@/lib/cliente/config";
+import { CamposPedidos, CamposPix } from "./venda";
+import { CARGOS, ETAPAS, FORMAS, JEITOS, RAMOS, alternarFuncao, configCliente, errosDeVenda, exemploDeFala, lacunas, mascaraTelefone, normalizarSite, pagamentoPorExtenso, perguntasDoRamo, reais, soDigitos, telefoneValido, type ConfigCliente, type ErrosVenda, type Etapa, type RamoId } from "@/lib/cliente/config";
 import { mensagem } from "@/lib/cliente/erros";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 
@@ -17,7 +18,7 @@ export function Personalizar({ etapa, editando, userId, telefone, empresa, nomeI
   const [nome, setNome] = useState(nomeInicial);
   const [c, setC] = useState<ConfigCliente>(() => ({ ...inicial, avisos: inicial.avisos || telefone }));
   const [erro, setErro] = useState("");
-  const [campo, setCampo] = useState<{ nome?: string; cargo?: string; pagamento?: string; site?: string; avisos?: string }>({});
+  const [campo, setCampo] = useState<{ nome?: string; cargo?: string; pagamento?: string; site?: string; avisos?: string; venda?: ErrosVenda }>({});
   const [ocupado, setOcupado] = useState(false);
   const mudar: Mudar = (p) => { setC((a) => ({ ...a, ...p })); setErro(""); setCampo({}); };
 
@@ -45,6 +46,14 @@ export function Personalizar({ etapa, editando, userId, telefone, empresa, nomeI
       if (c.fecha <= c.abre) return setErro("O horário de fechar precisa ser depois do de abrir.");
       if (!telefoneValido(c.avisos)) return setCampo({ avisos: "Digite o número com DDD." });
       novo.avisos = soDigitos(c.avisos);
+    }
+    if (etapa === "funcoes") {
+      const venda = errosDeVenda(c);
+      if (Object.keys(venda).length) {
+        setCampo({ venda });
+        requestAnimationFrame(() => document.querySelector<HTMLElement>("[aria-invalid=true]")?.focus());
+        return setErro("Confira os campos marcados.");
+      }
     }
     novo.etapa = Math.max(inicial.etapa, n + 1);
     const ok = configCliente.safeParse(novo);
@@ -83,7 +92,7 @@ export function Personalizar({ etapa, editando, userId, telefone, empresa, nomeI
         )}
         {etapa === "conhecimento" && <Conhecimento c={c} mudar={mudar} userId={userId} tratar={tratar} erroSite={campo.site} erroPagamento={campo.pagamento} />}
         {etapa === "horarios" && <Horarios c={c} mudar={mudar} erroAvisos={campo.avisos} />}
-        {etapa === "funcoes" && precos && <Funcoes c={c} mudar={mudar} funcoes={funcoes} precos={precos} />}
+        {etapa === "funcoes" && precos && <Funcoes c={c} mudar={mudar} funcoes={funcoes} precos={precos} erros={campo.venda ?? {}} />}
         {etapa === "funcoes" && !precos && <p className="text-muted">Não deu para carregar os preços. Atualize a página.</p>}
       </Conteudo>
       <Rodape>
@@ -257,8 +266,8 @@ function Horarios({ c, mudar, erroAvisos }: { c: ConfigCliente; mudar: Mudar; er
 }
 
 const ICONE_FUNCAO: Record<string, LucideIcon> = { agendamento: CalendarDays, followup: Clock, audio_imagem: Mic, pedidos: ShoppingBag, pagamento: CreditCard, canais: Globe };
-const APOIO_FUNCAO: Record<string, string> = { agendamento: "Marca direto na sua agenda", followup: "Chama de volta quem parou de responder", audio_imagem: "Ouve áudios e entende as fotos do cliente" };
-function Funcoes({ c, mudar, funcoes, precos }: { c: ConfigCliente; mudar: Mudar; funcoes: Funcao[]; precos: { preco_base: number; preco_funcao: number } }) {
+const APOIO_FUNCAO: Record<string, string> = { agendamento: "Marca direto na sua agenda", followup: "Chama de volta quem parou de responder", audio_imagem: "Ouve áudios e entende as fotos do cliente", pedidos: "Monta o pedido, soma e avisa você", pagamento: "Envia o Pix com o valor e confere o comprovante. Liga Pedidos junto" };
+function Funcoes({ c, mudar, funcoes, precos, erros }: { c: ConfigCliente; mudar: Mudar; funcoes: Funcao[]; precos: { preco_base: number; preco_funcao: number }; erros: ErrosVenda }) {
   return (
     <>
       <Titulo apoio="Comece com o básico. Dá para mudar depois.">O que ela vai fazer?</Titulo>
@@ -269,7 +278,13 @@ function Funcoes({ c, mudar, funcoes, precos }: { c: ConfigCliente; mudar: Mudar
       <Lista>
         {funcoes.map((f) => {
           const I = ICONE_FUNCAO[f.slug] ?? Shapes; const on = c.funcoes.includes(f.slug);
-          return <Interruptor key={f.slug} icone={<I className="size-6" />} rotulo={f.nome} apoio={f.disponivel ? `${APOIO_FUNCAO[f.slug] ? `${APOIO_FUNCAO[f.slug]}. ` : ""}+ ${reais(precos.preco_funcao)} por mês` : undefined} ligado={on} desligado={!f.disponivel} selo={f.disponivel ? undefined : "Em breve"} mudar={(v) => mudar({ funcoes: v ? [...c.funcoes, f.slug] : c.funcoes.filter((x) => x !== f.slug) })} />;
+          return (
+            <Fragment key={f.slug}>
+              <Interruptor icone={<I className="size-6" />} rotulo={f.nome} apoio={f.disponivel ? `${APOIO_FUNCAO[f.slug] ? `${APOIO_FUNCAO[f.slug]}. ` : ""}+\u00a0${reais(precos.preco_funcao)} por mês` : undefined} ligado={on} desligado={!f.disponivel} selo={f.disponivel ? undefined : "Em breve"} mudar={(v) => mudar({ funcoes: alternarFuncao(c.funcoes, f.slug, v) })} />
+              {on && f.slug === "pedidos" && <CamposPedidos c={c} mudar={mudar} erros={erros} />}
+              {on && f.slug === "pagamento" && <CamposPix c={c} mudar={mudar} erros={erros} />}
+            </Fragment>
+          );
         })}
       </Lista>
     </>

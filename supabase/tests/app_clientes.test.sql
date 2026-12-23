@@ -34,7 +34,10 @@ select pg_temp.falha('truncate public.agents','permission denied');
 select pg_temp.ok(public.app_quote('mensal','{agendamento}')=69000,'mensal 690');
 select pg_temp.ok(public.app_quote('semestral','{agendamento,agendamento}')=60000,'função repetida não cobra duas vezes');
 select pg_temp.ok(public.app_quote('anual','{agendamento}')=54000,'anual 540');
-select pg_temp.falha($$select public.app_quote('anual','{pedidos}')$$,'não está disponível');
+select pg_temp.falha($$select public.app_quote('anual','{canais}')$$,'não está disponível');
+select pg_temp.ok(public.app_quote('semestral','{pedidos}')=60000,'pedidos entra por mais 200');
+select pg_temp.ok(public.app_quote('semestral','{pedidos,pagamento}')=80000,'pedidos com Pix soma as duas funções');
+select pg_temp.falha($$select public.app_quote('semestral','{pagamento}')$$,'precisa de Pedidos');
 -- escrita direta bloqueada
 select pg_temp.falha($$update public.companies set nome='x'$$,'permission denied');
 select pg_temp.falha($$update public.company_agents set status='no_ar'$$,'permission denied');
