@@ -184,6 +184,20 @@ describe("assembleWorkflow", () => {
     });
   });
 
+  it("o filtro de entrada lê a mensagem, e não o nó anterior", () => {
+    for (const caps of [[], ["memory", "human_handoff", "followup"], ["catalog_lookup", "order_capture"]]) {
+      const w = build(caps);
+      const filter = w.nodes.find((n) => n.name.startsWith("Deve responder?"))!;
+      const left = (filter.parameters.conditions as { conditions: { leftValue: string }[] }).conditions[0].leftValue;
+      expect(left).toBe("={{ $('Dados da mensagem').first().json.shouldReply }}");
+    }
+  });
+  it("falha no aviso do pedido não derruba a resposta nem marca como avisado", () => {
+    const w = build(["catalog_lookup", "order_capture"]);
+    for (const n of ["Pedidos para avisar", "Avisa a equipe do pedido", "Marca pedido avisado"]) expect(w.nodes.find((x) => x.name === n)!.onError).toBe("continueErrorOutput");
+    expect(w.connections["Avisa a equipe do pedido"].main).toHaveLength(1);
+  });
+
   it("falha claramente sem credencial", () => {
     const config = agentConfigSchema.parse({ identity: { agentName: "a", clientName: "b" }, capabilities: ["scheduling"], channel: { type: "whatsapp", evolutionInstance: "x" } });
     expect(() =>

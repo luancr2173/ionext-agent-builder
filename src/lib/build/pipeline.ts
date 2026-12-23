@@ -227,7 +227,7 @@ export async function runBuild(buildId: string) {
     }
     await db.from("agents").update({ n8n_workflow_id: workflowId }).eq("id", agent.id);
 
-    const shouldBeActive = agent.status === "draft" || agent.status === "error" || agent.active;
+    const shouldBeActive = ["draft", "error", "building"].includes(agent.status) || agent.active; // "building": primeira construção
     if (shouldBeActive) {
       await n8n.activate(workflowId);
       await log("deploying", "Workflow ativado no n8n.");

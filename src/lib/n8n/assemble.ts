@@ -232,7 +232,8 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
     name: has("bot_guard") ? "Deve responder? (não é bot)" : "Deve responder?",
     type: NODE.if.type,
     typeVersion: NODE.if.v,
-    parameters: boolIf("={{ $json.shouldReply }}"),
+    // o nó anterior é "Prepara tabelas": $json aqui não é a mensagem
+    parameters: boolIf(`={{ ${MSG}.shouldReply }}`),
   });
   g.chain(webhook, parse, ensureTables, shouldReply);
 
@@ -722,6 +723,7 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
       retryOnFail: true,
       maxTries: 3,
       waitBetweenTries: 1500,
+      onError: "continueErrorOutput", // falha no aviso não pode deixar o cliente sem resposta
     });
     const hasOrder = g.add({
       name: "Tem pedido novo?",
@@ -731,7 +733,7 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
       parameters: boolIf("={{ !!$json.id }}"),
     });
     const notify = g.add({
-      ...evolutionSend(input, "Avisa a equipe do pedido", `={{ ${BODY}.instance }}`, config.channel.handoffNumber.replace(/\D/g, ""), "={{ $json.texto }}"),
+      ...evolutionSend(input, "Avisa a equipe do pedido", `={{ ${BODY}.instance }}`, config.channel.handoffNumber.replace(/\D/g, ""), "={{ $json.texto }}", { onError: "continueErrorOutput" }), // sem marcar como avisado: tenta de novo depois
       position: at(3),
     });
     const done = g.add({
@@ -744,6 +746,7 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
       retryOnFail: true,
       maxTries: 3,
       waitBetweenTries: 1500,
+      onError: "continueErrorOutput",
     });
     g.link(agent, pending);
     g.link(agent, pending, "main", 1);
