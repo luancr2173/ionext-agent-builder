@@ -46,7 +46,7 @@ describe("tempo de preparo e de entrega", () => {
     set("entrega");
     const { texto } = await call({ acao: "comprovante", leitura: receipt() });
     expect(texto).toContain("CONFIRMADO");
-    expect(texto).toContain("Não prometa prazo.");
+    expect(texto).toContain("Não prometa prazo");
   });
   it("comprovante recusado não informa tempo", async () => {
     const { texto } = await call({ acao: "comprovante", leitura: receipt().replace("14,00", "10,00") });

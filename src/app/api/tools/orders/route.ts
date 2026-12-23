@@ -189,7 +189,7 @@ export async function POST(req: Request) {
         .update({ paid_at: paid, receipt_id: check.id, receipt: r, receipt_problem: null, pix_sent_at: paid, notified_at: null, notice_claimed_at: null })
         .eq("id", o.id).is("paid_at", null).select("id");
       if (!e) return reply(done?.length
-        ? `O comprovante bate com o pedido ${o.code}, de ${brl(Number(o.total_cents))}, e o pedido está CONFIRMADO. Agradeça e diga que o comprovante foi conferido e que o pedido está confirmado e vai para o preparo. ${times(o.delivery) ? `Informe também o tempo aproximado, contado a partir de agora: ${times(o.delivery)}. Diga que é uma estimativa e não some nem mude os números.` : "Não prometa prazo."}`
+        ? `O comprovante bate com o pedido ${o.code}, de ${brl(Number(o.total_cents))}, e o pedido está CONFIRMADO. Agradeça e diga que o comprovante foi conferido e que o pedido está confirmado e vai para o preparo. ${times(o.delivery) ? `Informe também o tempo aproximado, contado a partir de agora: ${times(o.delivery)}. Diga que é uma estimativa e não some nem mude os números.` : "Não prometa prazo, nem com \"logo\" ou \"em breve\"."}`
         : `O pedido ${o.code} já estava com o pagamento conferido e confirmado. Diga isso ao cliente.`);
       if (e.code !== "23505") return fail(e);
       problems = ["este comprovante já foi usado em outro pedido"];
