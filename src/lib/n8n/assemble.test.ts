@@ -173,6 +173,7 @@ describe("assembleWorkflow", () => {
     it("o catálogo só mostra a ref para quem monta pedidos", () => {
       const q = (w: ReturnType<typeof build>) => String(w.nodes.find((n) => n.name === "Consultar_Catalogo")!.parameters.jsonBody);
       expect(q(wf())).toContain("refs: true");
+      expect(String(wf().nodes.find((n) => n.name === "Consultar_Catalogo")!.parameters.toolDescription)).toContain("Nunca multiplique");
       expect(q(build(["catalog_lookup"]))).not.toContain("refs");
     });
     it("exige catálogo e WhatsApp da equipe", () => {

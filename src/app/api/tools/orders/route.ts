@@ -99,7 +99,7 @@ export async function POST(req: Request) {
       .eq("id", o.id).eq("status", "rascunho").select("id");
     if (e) return fail(e);
     if (!done?.length) return say("Este pedido já foi tratado. Não registre de novo.");
-    return say("Pedido registrado, e a equipe recebe o aviso agora. Diga ao cliente que a equipe vai confirmar o pedido e combinar o pagamento. Não prometa prazo nem diga que o pagamento foi feito.");
+    return say("Pedido registrado, e a equipe recebe o aviso agora. Diga ao cliente que a equipe vai confirmar o pedido e combinar o pagamento. Não diga quando isso acontece (nem \"em instantes\") nem que o pagamento foi feito.");
   }
 
   if (p.acao === "avisos") {

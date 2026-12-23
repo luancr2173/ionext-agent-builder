@@ -517,7 +517,7 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
       typeVersion: NODE.httpTool.v,
       credentials: { httpHeaderAuth: { id: input.knowledgeCredentialId, name: `IONEXT conhecimento ${agentKey}` } },
       parameters: {
-        toolDescription: desc(name, fallback),
+        toolDescription: desc(name, fallback) + (scope === "catalog" && orders ? " O preço que volta é de uma unidade: para dizer quanto fica uma quantidade ou peso, use Calcular_Pedido depois, mesmo que o cliente só esteja perguntando. Nunca multiplique nem some." : ""),
         method: "POST",
         url: `${input.appUrl}/api/tools/knowledge/search`,
         authentication: "genericCredentialType",
