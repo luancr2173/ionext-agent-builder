@@ -51,9 +51,9 @@ Interface (Next.js) ──► Backend (rotas /api, Vercel)
 
 ## Preparação (uma vez)
 
-1. Rode `supabase/migrations/0001_init.sql` no SQL Editor do Supabase.
+1. Rode as migrations de `supabase/migrations`, em ordem, no SQL Editor do Supabase.
 2. Rode `n8n/setup.sql` no Postgres usado pelo n8n (o mesmo da Julia).
-3. Crie seu usuário em Supabase → Authentication → Users.
+3. Crie seu usuário em Supabase → Authentication → Users e libere o acesso: `insert into private.staff (user_id) select id from auth.users where email = 'seu@email';`. Sem isso, o Builder responde 403.
 4. Preencha as variáveis de `.env.example` na Vercel. Os ids de credenciais já vêm preenchidos com os da Julia (OpenRouter, Gemini, Postgres, Evolution e Google Agenda).
 5. Os tipos e versões dos nós foram alinhados com o workflow ativo da Julia e validados no seu n8n em 08/12/2026 (`src/lib/n8n/versions.ts`).
 
@@ -66,4 +66,12 @@ npm install
 cp .env.example .env.local
 npm run dev
 npx vitest run   # testes do montador e do validador de workflows
+```
+
+## Banco do app do cliente
+
+`0002_app_clientes.sql` guarda empresas, planos, contrato, mês grátis, ativação e ajustes da IA. O cliente só lê as próprias linhas; toda escrita passa pelas funções `app_*`, que calculam preço e datas no servidor. O mês grátis começa em `app_activate` e vale uma vez por CPF ou CNPJ.
+
+```bash
+PGHOST=/tmp/pg PGPORT=54329 PGUSER=postgres scripts/test-migrations.sh   # só em Postgres local
 ```
