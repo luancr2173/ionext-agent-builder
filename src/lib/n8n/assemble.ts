@@ -13,6 +13,7 @@
 import { randomUUID } from "node:crypto";
 import type { AgentConfig, CapabilityId, CredentialKey } from "../agent-config";
 import { CREDENTIALS } from "../agent-config";
+import { RECEIPT_PROMPT } from "../orders/receipt";
 import { NODE } from "./versions";
 import type { AgentPlan, ConnectionType, N8nConnections, N8nNode, N8nWorkflow } from "./types";
 
@@ -135,8 +136,11 @@ function evolutionSend(input: AssembleInput, name: string, instance: string, rem
 export const sentItem = (source: string) =>
   `$('${source}').all().find((i) => JSON.stringify($json).includes(JSON.stringify(i.json.texto)))?.json`;
 
-/** Vale para foto e arquivo quando o agente cobra por Pix */
-const RECEIPT_NOTE = "Se parece o comprovante do Pix, agradeça e diga que a equipe vai conferir no banco: nunca confirme o pagamento.";
+/** Vale para foto e arquivo que a conferência do comprovante não reconheceu */
+const RECEIPT_NOTE = "Se ele disser que é o comprovante do Pix, peça o PDF ou o print completo: nunca confirme o pagamento.";
+
+/** Texto da resposta do Gemini, que às vezes vem partido em vários pedaços */
+const geminiParts = (json: string) => `String(${json}.content?.parts?.map((p) => p.text ?? '').join('') ?? ${json}.text ?? '')`;
 
 const MSG = "$('Dados da mensagem').first().json";
 
@@ -191,14 +195,15 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
         "const d = body.data ?? {};",
         "const key = d.key ?? {};",
         "const m = d.message ?? {};",
-        "const text = m.conversation ?? m.extendedTextMessage?.text ?? m.imageMessage?.caption ?? m.videoMessage?.caption ?? m.documentMessage?.caption ?? m.documentWithCaptionMessage?.message?.documentMessage?.caption ?? m.buttonsResponseMessage?.selectedDisplayText ?? m.listResponseMessage?.title ?? '';",
+        `const text = String(m.conversation ?? m.extendedTextMessage?.text ?? m.imageMessage?.caption ?? m.videoMessage?.caption ?? m.documentMessage?.caption ?? m.documentWithCaptionMessage?.message?.documentMessage?.caption ?? m.buttonsResponseMessage?.selectedDisplayText ?? m.listResponseMessage?.title ?? '')${pix ? ".replace(/\\[/g, '(').replace(/\\]/g, ')')" : ""};`, // colchetes são só do sistema: o cliente não pode imitar um comprovante conferido
         "const isAudio = !!m.audioMessage;",
         "const isImage = !!m.imageMessage;",
         // comprovante de Pix costuma vir em PDF: sem isto, o cliente ficaria sem resposta
         ...(pix ? [
           "const doc = m.documentMessage ?? m.documentWithCaptionMessage?.message?.documentMessage;",
-          `const docNote = doc ? '[O cliente enviou o arquivo "' + String(doc.fileName ?? doc.title ?? 'sem nome').replace(/[\\[\\]"\\n\\r]/g, ' ').slice(0, 80) + '". Você não abre arquivos. ${RECEIPT_NOTE} Se for outra coisa, peça para ele escrever o que precisa.]' : '';`,
-        ] : ["const docNote = '';"]),
+          `const docNote = doc ? '[O cliente enviou o arquivo "' + String(doc.fileName ?? doc.title ?? 'sem nome').replace(/[\\[\\]"\\n\\r]/g, ' ').slice(0, 80) + '". O sistema não encontrou nele um comprovante de Pix. ${RECEIPT_NOTE} Se for outra coisa, peça para ele escrever o que precisa.]' : '';`,
+          "const isPdf = !!doc && (/pdf/i.test(doc.mimetype ?? '') || /\\.pdf$/i.test(doc.fileName ?? '')) && !(Number(doc.fileLength) > 10000000);",
+        ] : ["const docNote = '';", "const isPdf = false;"]),
         "const jid = String(key.remoteJid ?? '').replace(/:\\d+(?=@)/, '');",
         `const ignoredNumbers = ${JSON.stringify(ignored)};`,
         "const canonical = (v) => String(v ?? '').split('@')[0].split(':')[0].replace(/\\D/g, '').replace(/^(55\\d{2})9(\\d{8})$/, '$1$2');",
@@ -216,6 +221,7 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
         "  isGroup: jid.endsWith('@g.us') || jid.includes('status@broadcast'),",
         "  isAudio,",
         "  isImage,",
+        ...(pix ? ["  mayBeReceipt: isImage || isPdf,"] : []),
         "  text: docNote ? (text ? text + '\\n' : '') + docNote : text,",
         "  autoReply,",
         "  ignoredSender,",
@@ -279,9 +285,85 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
     cursor = notPaused;
   }
 
-  // 3. Áudio → texto
+  const ordersApi = (jsonBody: string) => ({
+    method: "POST",
+    url: `${input.appUrl}/api/tools/orders`,
+    authentication: "genericCredentialType",
+    genericAuthType: "httpHeaderAuth",
+    sendBody: true,
+    specifyBody: "json",
+    jsonBody,
+    options: { timeout: 20000 },
+  });
+  const ordersCred = () => ({ httpHeaderAuth: { id: input.knowledgeCredentialId!, name: `IONEXT conhecimento ${agentKey}` } });
+
   let cursorOutput = 0;
   const toBuffer: N8nNode[] = []; // mídias já convertidas em texto
+
+  // 3. Comprovante do Pix (PDF ou foto): a IA copia os dados e o servidor confere com o pedido.
+  // O que não é comprovante, ou não abriu, segue o caminho normal.
+  let notReceipt: N8nNode | undefined;
+  if (pix) {
+    const mayBe = g.add({ name: "É foto ou PDF?", type: NODE.if.type, typeVersion: NODE.if.v, parameters: boolIf(`={{ ${MSG}.mayBeReceipt }}`) });
+    g.link(cursor, mayBe);
+    const branch = [
+      g.add(evolutionHttp("Baixar arquivo (Evolution)", "chat/getBase64FromMediaMessage",
+        `={{ JSON.stringify({ message: { key: { id: ${MSG}.messageId } }, convertToMp4: false }) }}`,
+        { maxTries: 2, onError: "continueRegularOutput" }), 1),
+      g.add({
+        name: "Converter arquivo",
+        type: NODE.convertToFile.type,
+        typeVersion: NODE.convertToFile.v,
+        parameters: { operation: "toBinary", sourceProperty: "base64", options: { fileName: `={{ ${MSG}.isImage ? 'comprovante.jpg' : 'comprovante.pdf' }}`, mimeType: `={{ $json.mimetype || (${MSG}.isImage ? 'image/jpeg' : 'application/pdf') }}` } },
+        onError: "continueRegularOutput",
+      }, 1),
+      g.add({
+        name: "Ler comprovante",
+        type: NODE.gemini.type,
+        typeVersion: NODE.gemini.v,
+        credentials: { googlePalmApi: cred(input, "gemini") },
+        parameters: {
+          resource: "document",
+          operation: "analyze",
+          modelId: { __rl: true, value: "models/gemini-3.5-flash-lite", mode: "list", cachedResultName: "models/gemini-3.5-flash-lite" },
+          text: RECEIPT_PROMPT,
+          inputType: "binary",
+          binaryPropertyName: "data",
+          options: { maxOutputTokens: 1000 },
+        },
+        retryOnFail: true,
+        maxTries: 4, // o Gemini recusa por alguns segundos quando está sobrecarregado
+        waitBetweenTries: 4000,
+        onError: "continueRegularOutput",
+      }, 1),
+      g.add({
+        name: "Conferir comprovante",
+        type: NODE.http.type,
+        typeVersion: NODE.http.v,
+        credentials: ordersCred(),
+        parameters: ordersApi(`={{ JSON.stringify({ acao: 'comprovante', jid: ${MSG}.jid, leitura: ${geminiParts("$json")}.slice(0, 6000) }) }}`),
+        retryOnFail: true,
+        maxTries: 3,
+        waitBetweenTries: 1500,
+        onError: "continueRegularOutput",
+      }, 1),
+      g.add({ name: "É comprovante?", type: NODE.if.type, typeVersion: NODE.if.v, parameters: boolIf("={{ $json.comprovante === true }}") }, 1),
+    ];
+    branch.forEach((n, i) => { n.position = [mayBe.position[0] + 240 * i, 660]; });
+    g.chain(mayBe, ...branch);
+    notReceipt = branch[4];
+    toBuffer.push(notReceipt);
+    cursor = mayBe;
+    cursorOutput = 1; // nem foto nem PDF
+  }
+  /** liga o próximo passo do caminho normal, também para o arquivo que não é comprovante */
+  const follow = (to: N8nNode) => {
+    g.link(cursor, to, "main", cursorOutput);
+    if (notReceipt) g.link(notReceipt, to, "main", 1);
+    notReceipt = undefined;
+  };
+
+  // 3a. Áudio → texto
   if (has("audio_transcription")) {
     const isAudio = g.add({
       name: "É áudio?",
@@ -289,7 +371,7 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
       typeVersion: NODE.if.v,
       parameters: boolIf(`={{ ${MSG}.isAudio }}`),
     });
-    g.link(cursor, isAudio);
+    follow(isAudio);
     const download = g.add(
       evolutionHttp("Baixar áudio (Evolution)", "chat/getBase64FromMediaMessage",
         `={{ JSON.stringify({ message: { key: { id: ${MSG}.messageId } }, convertToMp4: false }) }}`),
@@ -333,7 +415,7 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
       typeVersion: NODE.if.v,
       parameters: boolIf(`={{ ${MSG}.isImage }}`),
     });
-    g.link(cursor, isImage, "main", cursorOutput);
+    follow(isImage);
     const download = g.add(
       evolutionHttp("Baixar imagem (Evolution)", "chat/getBase64FromMediaMessage",
         `={{ JSON.stringify({ message: { key: { id: ${MSG}.messageId } }, convertToMp4: false }) }}`,
@@ -373,7 +455,7 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
 
   // 4. Buffer (pausa de 7 segundos para agrupar mensagens picadas)
   const geminiText = (node: string) =>
-    `(($('${node}').isExecuted ? ($('${node}').first().json.content?.parts?.[0]?.text ?? $('${node}').first().json.text ?? '') : '').trim())`;
+    `(($('${node}').isExecuted ? ${geminiParts(`$('${node}').first().json`)} : '').trim())`;
   const audioText = has("audio_transcription")
     ? `('[áudio transcrito] ' + (${geminiText("Transcrever áudio")} || 'o cliente enviou um áudio que não foi possível entender'))`
     : `'[O cliente enviou um áudio, mas você não ouve áudios. Peça com gentileza para ele escrever.]'`;
@@ -381,7 +463,8 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
   const imageText = has("image_understanding")
     ? `(${caption} + (((t) => t ? '${IMAGE_BEFORE}' + t.replace(/\\[/g, '(').replace(/\\]/g, ')') + '${IMAGE_AFTER}' : '[O cliente enviou uma imagem que não abriu. Peça com gentileza para ele mandar de novo ou escrever o que aparece nela.]')(${geminiText("Ler imagem")})))`
     : `(${caption} + '[O cliente enviou uma imagem, mas você não vê imagens. Se precisar dela para responder, peça para ele escrever o que aparece.${pix ? ` ${RECEIPT_NOTE}` : ""}]')`;
-  const messageText = `${MSG}.isAudio ? ${audioText} : ${MSG}.isImage ? ${imageText} : ${MSG}.text`;
+  const receiptText = pix ? `$('É comprovante?').isExecuted && $('Conferir comprovante').first().json.comprovante === true ? (${caption} + $('Conferir comprovante').first().json.texto) : ` : "";
+  const messageText = `${receiptText}${MSG}.isAudio ? ${audioText} : ${MSG}.isImage ? ${imageText} : ${MSG}.text`;
   const leadUpsert = usesLeads
     ? ` insert into ${TABLES.leads} (agent_key, jid, name, last_inbound_at, followups) values ($1, $2, $5, now(), 0)
         on conflict (agent_key, jid) do update set last_inbound_at = now(), followups = 0, name = excluded.name;`
@@ -398,7 +481,7 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
     },
   });
   for (const n of toBuffer) g.link(n, saveBuffer);
-  g.link(cursor, saveBuffer, "main", cursorOutput);
+  follow(saveBuffer);
 
   const wait = g.add({
     name: "Pausa de 7 segundos",
@@ -554,17 +637,6 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
     knowledgeTool("Consultar_Documentos", "documents", "Busca informações nos documentos internos do cliente (manuais, políticas, regras). Use para dúvidas sobre políticas, prazos, trocas e procedimentos.");
 
   // Pedidos: a IA informa itens e quantidades; preço, soma e registro ficam no servidor
-  const ordersApi = (jsonBody: string) => ({
-    method: "POST",
-    url: `${input.appUrl}/api/tools/orders`,
-    authentication: "genericCredentialType",
-    genericAuthType: "httpHeaderAuth",
-    sendBody: true,
-    specifyBody: "json",
-    jsonBody,
-    options: { timeout: 20000 },
-  });
-  const ordersCred = () => ({ httpHeaderAuth: { id: input.knowledgeCredentialId!, name: `IONEXT conhecimento ${agentKey}` } });
   if (orders) {
     const contact = `jid: ${MSG}.jid, messageId: ${MSG}.messageId`;
     sub({

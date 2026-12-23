@@ -90,4 +90,6 @@ A taxa fixa de entrega (`orders.deliveryFee`) entra no total. Vazia, a taxa fica
 
 ## Cobrança por Pix (`pix_charge`)
 
-Quando o cliente confirma um pedido com valor fechado (todos os itens com preço, e retirada ou entrega com taxa fixa), o servidor gera o Pix copia e cola com o total e o código do pedido (`src/lib/orders/pix.ts`), e o fluxo o envia em mensagem própria depois da resposta. O código nunca passa pela IA. Não há confirmação automática: a equipe confere no banco. Chave e taxa são lidas na hora da configuração do agente, sem reconstruir.
+Quando o cliente confirma um pedido com valor fechado (todos os itens com preço, e retirada ou entrega com taxa fixa), o servidor gera o Pix copia e cola com o total e o código do pedido (`src/lib/orders/pix.ts`), e o fluxo o envia em mensagem própria depois da resposta. O código nunca passa pela IA. Chave e taxa são lidas na hora da configuração do agente, sem reconstruir.
+
+O pedido só é liberado para o preparo depois do comprovante. Quando o cliente manda uma foto ou um PDF, o Gemini copia os dados e o servidor confere (`src/lib/orders/receipt.ts`): Pix concluído, valor igual ao do pedido, recebedor, data depois do pedido e código da transação que nunca foi usado. Se tudo bate, a equipe recebe "pode preparar"; se não, recebe o motivo e o pedido continua parado. **A conferência é do comprovante, e não do banco:** uma falsificação bem feita passa. Confirmação pelo banco exige uma empresa de pagamento (Mercado Pago, Asaas etc.).
