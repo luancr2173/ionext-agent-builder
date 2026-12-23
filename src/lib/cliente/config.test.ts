@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { apresentacao, exemploDeFala, lacunas, lerConfig, mascaraTelefone, normalizarSite, perguntasDoRamo, telefoneValido } from "./config";
+import { apresentacao, exemploDeFala, lacunas, lerConfig, mascaraTelefone, normalizarSite, pagamentoPorExtenso, perguntasDoRamo, telefoneValido } from "./config";
 
 describe("configuração do cliente", () => {
   it("abre com valores padrão mesmo se o banco vier vazio ou estranho", () => {
@@ -34,6 +34,13 @@ describe("configuração do cliente", () => {
     expect(normalizarSite("loja.com.br")).toBe("https://loja.com.br");
     expect(normalizarSite("javascript:alert(1)")).toBeNull();
     expect(normalizarSite("nada")).toBeNull();
+  });
+  it("escreve as formas de pagamento marcadas", () => {
+    const c = lerConfig({});
+    expect(pagamentoPorExtenso(c)).toBe("");
+    expect(pagamentoPorExtenso({ ...c, formas: ["credito", "pix", "dinheiro"], parcelas: 4 })).toBe("Pix, dinheiro e cartão de crédito em até 4x");
+    expect(pagamentoPorExtenso({ ...c, formas: ["dinheiro"] })).toBe("Dinheiro");
+    expect(lerConfig({ pagamento: "Pix e fiado" }).formas).toEqual(["outro"]);
   });
   it("lista o que falta", () => {
     expect(lacunas(lerConfig({}))).toEqual(["catálogo ou site", "endereço", "formas de pagamento"]);

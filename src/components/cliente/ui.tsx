@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useId, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
-import { ArrowLeft, LoaderCircle } from "lucide-react";
+import { Check, ArrowLeft, LoaderCircle } from "lucide-react";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 const BOTAO = "flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full px-6 text-base font-medium transition-opacity disabled:opacity-50";
@@ -78,20 +78,34 @@ export function AreaTexto({ rotulo, ...p }: TextareaHTMLAttributes<HTMLTextAreaE
 }
 
 /** Escolha única em pílulas (rádio de verdade: funciona no teclado e no leitor de tela). */
-export function Pilulas<T extends string>({ legenda, nome, opcoes, valor, mudar }: { legenda: string; nome: string; opcoes: readonly { id: T; nome: string }[]; valor: T; mudar: (v: T) => void }) {
+const PILULA = "relative flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border px-4 text-sm font-medium has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-[var(--accent-text)]";
+type Opcoes<T> = { legenda: string; nome: string; opcoes: readonly { id: T; nome: string }[] };
+
+function GrupoPilulas<T extends string>({ legenda, nome, opcoes, tipo, marcada, mudar }: Opcoes<T> & { tipo: "radio" | "checkbox"; marcada: (id: T) => boolean; mudar: (id: T) => void }) {
   return (
     <fieldset className="space-y-3">
       <legend className="text-sm font-medium">{legenda}</legend>
       <div className="flex flex-wrap gap-2">
         {opcoes.map((o) => (
-          <label key={o.id} className={cx("relative flex min-h-11 cursor-pointer items-center rounded-full border px-4 text-sm font-medium has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-[var(--accent-text)]", o.id === valor ? "border-accent bg-accent-soft" : "border-line-strong bg-surface")}>
-            <input type="radio" name={nome} checked={o.id === valor} onChange={() => mudar(o.id)} className="absolute inset-0 cursor-pointer opacity-0" />
+          <label key={o.id} className={cx(PILULA, marcada(o.id) ? "border-accent bg-accent-soft" : "border-line-strong bg-surface")}>
+            <input type={tipo} name={nome} checked={marcada(o.id)} onChange={() => mudar(o.id)} className="absolute inset-0 cursor-pointer opacity-0" />
+            {tipo === "checkbox" && marcada(o.id) && <Check className="size-4 text-[var(--accent-text)]" aria-hidden />}
             {o.nome}
           </label>
         ))}
       </div>
     </fieldset>
   );
+}
+
+/** Escolha única. */
+export function Pilulas<T extends string>({ valor, mudar, ...p }: Opcoes<T> & { valor: T; mudar: (v: T) => void }) {
+  return <GrupoPilulas {...p} tipo="radio" marcada={(id) => id === valor} mudar={mudar} />;
+}
+
+/** Pode marcar mais de uma. */
+export function PilulasVarias<T extends string>({ valores, mudar, ...p }: Opcoes<T> & { valores: T[]; mudar: (v: T[]) => void }) {
+  return <GrupoPilulas {...p} tipo="checkbox" marcada={(id) => valores.includes(id)} mudar={(id) => mudar(valores.includes(id) ? valores.filter((x) => x !== id) : [...valores, id])} />;
 }
 
 export function Interruptor({ rotulo, apoio, ligado, mudar, icone, desligado, selo }: { rotulo: string; apoio?: string; ligado: boolean; mudar?: (v: boolean) => void; icone?: ReactNode; desligado?: boolean; selo?: string }) {

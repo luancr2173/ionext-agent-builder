@@ -27,6 +27,17 @@ export const CARGOS = [
   { id: "outro", nome: "Outro" },
 ] as const;
 
+export const FORMAS = [
+  { id: "pix", nome: "Pix" },
+  { id: "dinheiro", nome: "Dinheiro" },
+  { id: "debito", nome: "Cartão de débito" },
+  { id: "credito", nome: "Cartão de crédito" },
+  { id: "boleto", nome: "Boleto" },
+  { id: "link", nome: "Link de pagamento" },
+  { id: "outro", nome: "Outro" },
+] as const;
+export type FormaId = (typeof FORMAS)[number]["id"];
+
 export const ETAPAS = ["ramo", "jeito", "conhecimento", "horarios", "funcoes"] as const;
 export type Etapa = (typeof ETAPAS)[number];
 
@@ -46,6 +57,10 @@ export const configCliente = z.object({
   catalogo: z.object({ caminho: texto(300), nome: texto(200) }).nullable().default(null),
   site: texto(200).default(""),
   endereco: texto(300).default(""),
+  formas: z.array(z.enum(FORMAS.map((f) => f.id) as [FormaId, ...FormaId[]])).max(FORMAS.length).default([]),
+  /** cartão de crédito: 0 = não informado, 1 = só à vista, 2 a 12 = número máximo de parcelas */
+  parcelas: z.number().int().min(0).max(12).default(0),
+  /** outra forma de pagamento, em texto livre (vale quando "outro" está marcado) */
   pagamento: texto(300).default(""),
   perguntas: z.array(z.object({ p: texto(200), r: texto(600) })).max(30).default([]),
   atende: z.enum(["sempre", "fora"]).default("sempre"),
@@ -62,7 +77,9 @@ export type ConfigCliente = z.infer<typeof configCliente>;
 /** Lê o que está no banco sem quebrar a tela se vier algo inesperado. */
 export function lerConfig(bruto: unknown): ConfigCliente {
   const r = configCliente.safeParse(bruto ?? {});
-  return r.success ? r.data : configCliente.parse({});
+  const c = r.success ? r.data : configCliente.parse({});
+  // quem escreveu as formas de pagamento antes de existirem as opções não perde o texto
+  return c.pagamento.trim() && !c.formas.length ? { ...c, formas: ["outro"] } : c;
 }
 
 /** Ao escolher o ramo, traz as perguntas comuns e mantém as que já têm resposta. */
@@ -92,13 +109,24 @@ export function exemploDeFala(nome: string, empresa: string, c: Pick<ConfigClien
   return `Oi! Eu sou ${quem}${c.emojis ? " 😊" : "."} Como posso te ajudar?`;
 }
 
+/** Formas de pagamento por extenso: "Pix, dinheiro e cartão de crédito em até 4x". */
+export function pagamentoPorExtenso(c: Pick<ConfigCliente, "formas" | "parcelas" | "pagamento">): string {
+  const itens = FORMAS.filter((f) => c.formas.includes(f.id)).map((f) => {
+    if (f.id === "outro") return c.pagamento.trim();
+    if (f.id === "credito" && c.parcelas) return `cartão de crédito ${c.parcelas === 1 ? "à vista" : `em até ${c.parcelas}x`}`;
+    return f.id === "pix" ? f.nome : f.nome.toLowerCase();
+  }).filter(Boolean);
+  const t = itens.length > 1 ? `${itens.slice(0, -1).join(", ")} e ${itens.at(-1)}` : (itens[0] ?? "");
+  return t && t[0].toUpperCase() + t.slice(1);
+}
+
 /** O que falta para a IA responder bem; não impede de continuar. */
 export function lacunas(c: ConfigCliente): string[] {
   const semResposta = c.perguntas.filter((x) => !x.r.trim()).length;
   return [
     !c.catalogo && !c.site ? "catálogo ou site" : "",
     !c.endereco.trim() ? "endereço" : "",
-    !c.pagamento.trim() ? "formas de pagamento" : "",
+    !pagamentoPorExtenso(c) ? "formas de pagamento" : "",
     semResposta ? (semResposta === 1 ? "1 pergunta sem resposta" : `${semResposta} perguntas sem resposta`) : "",
   ].filter(Boolean);
 }

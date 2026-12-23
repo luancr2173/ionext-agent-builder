@@ -2,8 +2,8 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Bot, CalendarDays, Check, ChevronDown, Clock, CreditCard, Dumbbell, FileText, Globe, MessagesSquare, Mic, Plus, Scissors, Shapes, ShoppingBag, Stethoscope, Store, Trash2, TriangleAlert, Utensils, Wrench, type LucideIcon } from "lucide-react";
-import { AreaTexto, Bolha, Botao, Campo, Conteudo, Erro, Interruptor, Lista, Pilulas, Progresso, Rodape, Titulo } from "./ui";
-import { CARGOS, ETAPAS, JEITOS, RAMOS, configCliente, exemploDeFala, lacunas, mascaraTelefone, normalizarSite, perguntasDoRamo, reais, soDigitos, telefoneValido, type ConfigCliente, type Etapa, type RamoId } from "@/lib/cliente/config";
+import { AreaTexto, Bolha, Botao, Campo, Conteudo, Erro, Interruptor, Lista, Pilulas, PilulasVarias, Progresso, Rodape, Titulo } from "./ui";
+import { CARGOS, ETAPAS, FORMAS, JEITOS, RAMOS, configCliente, exemploDeFala, lacunas, mascaraTelefone, normalizarSite, pagamentoPorExtenso, perguntasDoRamo, reais, soDigitos, telefoneValido, type ConfigCliente, type Etapa, type RamoId } from "@/lib/cliente/config";
 import { mensagem } from "@/lib/cliente/erros";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 
@@ -17,7 +17,7 @@ export function Personalizar({ etapa, editando, userId, telefone, empresa, nomeI
   const [nome, setNome] = useState(nomeInicial);
   const [c, setC] = useState<ConfigCliente>(() => ({ ...inicial, avisos: inicial.avisos || telefone }));
   const [erro, setErro] = useState("");
-  const [campo, setCampo] = useState<{ nome?: string; cargo?: string; site?: string; avisos?: string }>({});
+  const [campo, setCampo] = useState<{ nome?: string; cargo?: string; pagamento?: string; site?: string; avisos?: string }>({});
   const [ocupado, setOcupado] = useState(false);
   const mudar: Mudar = (p) => { setC((a) => ({ ...a, ...p })); setErro(""); setCampo({}); };
 
@@ -34,6 +34,9 @@ export function Personalizar({ etapa, editando, userId, telefone, empresa, nomeI
     if (etapa === "conhecimento") {
       const site = normalizarSite(c.site);
       if (site === null) return setCampo({ site: "Confira o endereço do site." });
+      if (c.formas.includes("outro") && !c.pagamento.trim()) return setCampo({ pagamento: "Escreva a outra forma ou desmarque Outro." });
+      if (!c.formas.includes("outro")) novo.pagamento = "";
+      if (!c.formas.includes("credito")) novo.parcelas = 0;
       novo.site = site;
       novo.perguntas = c.perguntas.filter((x) => x.p.trim());
     }
@@ -78,7 +81,7 @@ export function Personalizar({ etapa, editando, userId, telefone, empresa, nomeI
             </div>
           </>
         )}
-        {etapa === "conhecimento" && <Conhecimento c={c} mudar={mudar} userId={userId} tratar={tratar} erroSite={campo.site} />}
+        {etapa === "conhecimento" && <Conhecimento c={c} mudar={mudar} userId={userId} tratar={tratar} erroSite={campo.site} erroPagamento={campo.pagamento} />}
         {etapa === "horarios" && <Horarios c={c} mudar={mudar} erroAvisos={campo.avisos} />}
         {etapa === "funcoes" && precos && <Funcoes c={c} mudar={mudar} funcoes={funcoes} precos={precos} />}
         {etapa === "funcoes" && !precos && <p className="text-muted">Não deu para carregar os preços. Atualize a página.</p>}
@@ -146,12 +149,12 @@ function Secao({ icone: I, titulo, apoio, pronto, aberta, alternar, children }: 
 }
 
 const LIMITE_PDF = 20 * 1024 * 1024;
-function Conhecimento({ c, mudar, userId, tratar, erroSite }: { c: ConfigCliente; mudar: Mudar; userId: string; tratar: string; erroSite?: string }) {
+function Conhecimento({ c, mudar, userId, tratar, erroSite, erroPagamento }: { c: ConfigCliente; mudar: Mudar; userId: string; tratar: string; erroSite?: string; erroPagamento?: string }) {
   const [aberta, setAberta] = useState("");
   const [envio, setEnvio] = useState<"" | "enviando">("");
   const [erroPdf, setErroPdf] = useState("");
   const arquivo = useRef<HTMLInputElement>(null);
-  useEffect(() => { if (erroSite) setAberta("site"); }, [erroSite]);
+  useEffect(() => { if (erroSite) setAberta("site"); else if (erroPagamento) setAberta("end"); }, [erroSite, erroPagamento]);
   const sec = (id: string) => ({ aberta: aberta === id, alternar: () => setAberta(aberta === id ? "" : id) });
   const respondidas = c.perguntas.filter((x) => x.r.trim()).length;
   const falta = lacunas(c);
@@ -183,9 +186,20 @@ function Conhecimento({ c, mudar, userId, tratar, erroSite }: { c: ConfigCliente
         <Secao icone={Globe} titulo="Seu site" apoio={c.site.replace(/^https?:\/\//, "") || "Se você tiver"} pronto={!!c.site.trim()} {...sec("site")}>
           <Campo rotulo="Endereço do site" type="url" inputMode="url" autoCapitalize="none" placeholder="suaempresa.com.br" value={c.site} erro={erroSite} maxLength={200} onChange={(e) => mudar({ site: e.target.value })} />
         </Secao>
-        <Secao icone={Store} titulo="Endereço e pagamento" apoio={c.endereco.trim() && c.pagamento.trim() ? "Preenchido" : "Onde fica e como o cliente paga"} pronto={!!c.endereco.trim() && !!c.pagamento.trim()} {...sec("end")}>
+        <Secao icone={Store} titulo="Endereço e pagamento" apoio={pagamentoPorExtenso(c) || "Onde fica e como o cliente paga"} pronto={!!c.endereco.trim() && !!pagamentoPorExtenso(c)} {...sec("end")}>
           <AreaTexto rotulo="Endereço" value={c.endereco} maxLength={300} placeholder="Rua, número, bairro e ponto de referência" onChange={(e) => mudar({ endereco: e.target.value })} />
-          <AreaTexto rotulo="Formas de pagamento" value={c.pagamento} maxLength={300} placeholder="Ex.: Pix, dinheiro e cartão em até 4x" onChange={(e) => mudar({ pagamento: e.target.value })} />
+          <PilulasVarias legenda="Formas de pagamento" nome="formas" opcoes={FORMAS} valores={c.formas} mudar={(formas) => mudar({ formas })} />
+          {c.formas.includes("credito") && (
+            <div className="space-y-2">
+              <label htmlFor="parcelas" className="block text-sm font-medium">Parcelas no crédito</label>
+              <select id="parcelas" value={c.parcelas} onChange={(e) => mudar({ parcelas: Number(e.target.value) })} className="h-[52px] w-full rounded-[14px] border border-line-strong bg-surface px-3">
+                <option value={0}>Escolha</option>
+                <option value={1}>Só à vista</option>
+                {Array.from({ length: 11 }, (_, i) => <option key={i} value={i + 2}>Em até {i + 2}x</option>)}
+              </select>
+            </div>
+          )}
+          {c.formas.includes("outro") && <Campo rotulo="Qual outra forma?" value={c.pagamento} erro={erroPagamento} maxLength={300} placeholder="Ex.: vale-refeição" onChange={(e) => mudar({ pagamento: e.target.value })} />}
         </Secao>
         <Secao icone={MessagesSquare} titulo="Perguntas frequentes" apoio={`${respondidas} de ${c.perguntas.length} respondidas`} pronto={!!c.perguntas.length && respondidas === c.perguntas.length} {...sec("faq")}>
           {c.perguntas.map((x, i) => (
