@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Check, ChevronRight, TriangleAlert } from "lucide-react";
 import { Conteudo, Lista, Titulo } from "@/components/cliente/ui";
-import { ETAPAS, JEITOS, RAMOS, lacunas, mascaraTelefone, reais } from "@/lib/cliente/config";
+import { apresentacao, ETAPAS, JEITOS, RAMOS, lacunas, mascaraTelefone, reais } from "@/lib/cliente/config";
 import { exigirAgente, proximaRota } from "@/lib/cliente/servidor";
 import { supabaseServer } from "@/lib/supabase/server";
 
@@ -16,7 +16,7 @@ export default async function Resumo() {
   const extras = c.funcoes.map((s) => fs?.find((f) => f.slug === s)?.nome ?? s);
   const linhas = [
     ["ramo", "Ramo", c.ramo === "outro" ? c.ramoOutro : (RAMOS.find((r) => r.id === c.ramo)?.nome ?? "")],
-    ["jeito", "Nome e jeito de falar", `${nome}, ${JEITOS.find((j) => j.id === c.jeito)!.nome.toLowerCase()}`],
+    ["jeito", "Nome e jeito de falar", `${[nome, apresentacao(c)].filter(Boolean).join(", ")}. Jeito ${JEITOS.find((j) => j.id === c.jeito)!.nome.toLowerCase()}`],
     ["conhecimento", "O que ela sabe", falta.length ? `Falta: ${falta.join(", ")}` : "Tudo preenchido"],
     ["horarios", "Horários e avisos", `${c.atende === "sempre" ? "Atende dia e noite" : "Atende fora do expediente"}. Avisos no ${mascaraTelefone(c.avisos).replace(" ", "\u00a0").replace("-", "\u2011")}`],
     ["funcoes", "Funções", ["Atendimento", ...extras].join(", ")],

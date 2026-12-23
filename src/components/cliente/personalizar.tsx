@@ -3,7 +3,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Bot, CalendarDays, Check, ChevronDown, Clock, CreditCard, Dumbbell, FileText, Globe, MessagesSquare, Mic, Plus, Scissors, Shapes, ShoppingBag, Stethoscope, Store, Trash2, TriangleAlert, Utensils, Wrench, type LucideIcon } from "lucide-react";
 import { AreaTexto, Bolha, Botao, Campo, Conteudo, Erro, Interruptor, Lista, Pilulas, Progresso, Rodape, Titulo } from "./ui";
-import { ETAPAS, JEITOS, RAMOS, configCliente, exemploDeFala, lacunas, mascaraTelefone, normalizarSite, perguntasDoRamo, reais, soDigitos, telefoneValido, type ConfigCliente, type Etapa, type RamoId } from "@/lib/cliente/config";
+import { CARGOS, ETAPAS, JEITOS, RAMOS, configCliente, exemploDeFala, lacunas, mascaraTelefone, normalizarSite, perguntasDoRamo, reais, soDigitos, telefoneValido, type ConfigCliente, type Etapa, type RamoId } from "@/lib/cliente/config";
 import { mensagem } from "@/lib/cliente/erros";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 
@@ -17,7 +17,7 @@ export function Personalizar({ etapa, editando, userId, telefone, empresa, nomeI
   const [nome, setNome] = useState(nomeInicial);
   const [c, setC] = useState<ConfigCliente>(() => ({ ...inicial, avisos: inicial.avisos || telefone }));
   const [erro, setErro] = useState("");
-  const [campo, setCampo] = useState<{ nome?: string; site?: string; avisos?: string }>({});
+  const [campo, setCampo] = useState<{ nome?: string; cargo?: string; site?: string; avisos?: string }>({});
   const [ocupado, setOcupado] = useState(false);
   const mudar: Mudar = (p) => { setC((a) => ({ ...a, ...p })); setErro(""); setCampo({}); };
 
@@ -30,6 +30,7 @@ export function Personalizar({ etapa, editando, userId, telefone, empresa, nomeI
       if (c.ramo === "outro" && !c.ramoOutro.trim()) return setErro("Diga qual é o seu ramo.");
     }
     if (etapa === "jeito" && !nome.trim()) return setCampo({ nome: "Dê um nome para a sua IA." });
+    if (etapa === "jeito" && c.cargo === "outro" && !c.cargoOutro.trim()) return setCampo({ cargo: "Escreva como ela se apresenta." });
     if (etapa === "conhecimento") {
       const site = normalizarSite(c.site);
       if (site === null) return setCampo({ site: "Confira o endereço do site." });
@@ -64,11 +65,16 @@ export function Personalizar({ etapa, editando, userId, telefone, empresa, nomeI
           <>
             <Titulo>Como ela se apresenta?</Titulo>
             <Campo rotulo="Nome da IA" value={nome} erro={campo.nome} maxLength={30} autoComplete="off" placeholder="Ex.: Bia" onChange={(e) => { setNome(e.target.value); setErro(""); setCampo({}); }} />
+            <div className="space-y-3">
+              <Pilulas legenda="Ela se apresenta como" nome="cargo" opcoes={CARGOS} valor={c.cargo} mudar={(cargo) => mudar({ cargo })} />
+              {c.cargo === "outro" && <Campo rotulo="Qual?" value={c.cargoOutro} erro={campo.cargo} maxLength={40} autoComplete="off" placeholder="Ex.: recepcionista" onChange={(e) => mudar({ cargoOutro: e.target.value })} />}
+              <p className="text-sm text-muted">Se alguém perguntar, ela diz que é uma IA.</p>
+            </div>
             <Pilulas legenda="Jeito de falar" nome="jeito" opcoes={JEITOS} valor={c.jeito} mudar={(jeito) => mudar({ jeito })} />
             <Lista><Interruptor rotulo="Usar emojis" apoio="Poucos, só quando combina" ligado={c.emojis} mudar={(emojis) => mudar({ emojis })} /></Lista>
             <div className="space-y-3" aria-live="polite">
               <p className="text-sm font-medium">Vai soar assim</p>
-              <Bolha lado="ia">{exemploDeFala(nome.trim() || "Bia", empresa, c.jeito, c.emojis)}</Bolha>
+              <Bolha lado="ia">{exemploDeFala(nome.trim() || "Bia", empresa, c)}</Bolha>
             </div>
           </>
         )}

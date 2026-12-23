@@ -18,6 +18,15 @@ export const JEITOS = [
   { id: "formal", nome: "Formal" },
 ] as const;
 
+export const CARGOS = [
+  { id: "assistente", nome: "Assistente virtual" },
+  { id: "secretaria", nome: "Secretária virtual" },
+  { id: "atendente", nome: "Atendente virtual" },
+  { id: "agente", nome: "Agente de IA" },
+  { id: "nome", nome: "Só o nome" },
+  { id: "outro", nome: "Outro" },
+] as const;
+
 export const ETAPAS = ["ramo", "jeito", "conhecimento", "horarios", "funcoes"] as const;
 export type Etapa = (typeof ETAPAS)[number];
 
@@ -30,6 +39,8 @@ export const configCliente = z.object({
   etapa: z.number().int().min(0).max(5).default(0),
   ramo: z.enum(RAMOS.map((r) => r.id) as [RamoId, ...RamoId[]]).nullable().default(null),
   ramoOutro: texto(60).default(""),
+  cargo: z.enum(["assistente", "secretaria", "atendente", "agente", "nome", "outro"]).default("assistente"),
+  cargoOutro: texto(40).default(""),
   jeito: z.enum(["acolhedor", "direto", "formal"]).default("acolhedor"),
   emojis: z.boolean().default(true),
   catalogo: z.object({ caminho: texto(300), nome: texto(200) }).nullable().default(null),
@@ -61,12 +72,24 @@ export function perguntasDoRamo(ramo: RamoId, atuais: ConfigCliente["perguntas"]
   return [...respondidas, ...novas.map((p) => ({ p, r: "" }))].slice(0, 30);
 }
 
-/** Exemplo de como a IA vai soar. Sempre se identifica como assistente virtual. */
-export function exemploDeFala(nome: string, empresa: string, jeito: ConfigCliente["jeito"], emojis: boolean) {
-  const e = (s: string) => (emojis ? ` ${s}` : "");
-  if (jeito === "direto") return `Oi! Aqui é ${nome}, assistente virtual da ${empresa}.${e("👋")} Do que você precisa?`;
-  if (jeito === "formal") return `Olá, seja bem-vindo à ${empresa}. Sou ${nome}, assistente virtual.${e("🙂")} Em que posso ajudar?`;
-  return `Oi! Eu sou ${nome}, assistente virtual da ${empresa}${emojis ? " 😊" : "."} Como posso te ajudar?`;
+/** Como a IA se apresenta ("assistente virtual", "recepcionista"…); vazio quando é só o nome. */
+export function apresentacao(c: Pick<ConfigCliente, "cargo" | "cargoOutro">): string {
+  if (c.cargo === "nome") return "";
+  const t = (c.cargo === "outro" ? c.cargoOutro : CARGOS.find((x) => x.id === c.cargo)!.nome).trim().replace(/[.,;]+$/, "");
+  return /^\p{Lu}\p{Ll}/u.test(t) ? t[0].toLowerCase() + t.slice(1) : t; // mantém siglas como "SDR"
+}
+
+/**
+ * Exemplo de como a IA vai soar. A apresentação é livre, mas, qualquer que seja ela,
+ * a IA nunca nega que é virtual quando o cliente final pergunta.
+ */
+export function exemploDeFala(nome: string, empresa: string, c: Pick<ConfigCliente, "jeito" | "emojis" | "cargo" | "cargoOutro">) {
+  const e = (s: string) => (c.emojis ? ` ${s}` : "");
+  const cargo = apresentacao(c);
+  const quem = cargo ? `${nome}, ${cargo} da ${empresa}` : `${nome}, da ${empresa}`;
+  if (c.jeito === "direto") return `Oi! Aqui é ${quem}.${e("👋")} Do que você precisa?`;
+  if (c.jeito === "formal") return `Olá, seja bem-vindo à ${empresa}. Sou ${cargo ? `${nome}, ${cargo}` : nome}.${e("🙂")} Em que posso ajudar?`;
+  return `Oi! Eu sou ${quem}${c.emojis ? " 😊" : "."} Como posso te ajudar?`;
 }
 
 /** O que falta para a IA responder bem; não impede de continuar. */
