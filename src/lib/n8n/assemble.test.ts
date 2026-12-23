@@ -194,6 +194,16 @@ describe("assembleWorkflow", () => {
       expect(w.connections["Envia o Pix ao cliente"].main).toHaveLength(1);
       expect(String(w.nodes.find((n) => n.name === "Registrar_Pedido")!.parameters.jsonBody)).toContain("pix: true");
     });
+    it("marca cada envio pelo texto que saiu, sem depender do pareamento do n8n", () => {
+      const node = build(caps).nodes.find((n) => n.name === "Marca Pix enviado")!;
+      const expr = String(node.parameters.jsonBody).replace(/^=\{\{|\}\}$/g, "");
+      const items = [{ json: { id: "p1", parte: "aviso", texto: "Pix do pedido 3P97H: R$ 141,80\nRecebedor: Luan" } }, { json: { id: "p1", parte: "codigo", texto: "000201...6304AB23" } }];
+      const mark = (conversation: string) => JSON.parse(new Function("$", "$json", `return ${expr}`)(() => ({ all: () => items }), { data: { message: { conversation } } }));
+      // só o código chegou: precisa marcar o código, e não o primeiro item
+      expect(mark(items[1].json.texto)).toEqual({ acao: "pix_enviado", id: "p1", parte: "codigo" });
+      expect(mark(items[0].json.texto)).toMatchObject({ parte: "aviso" });
+      expect(mark("outra coisa")).toEqual({ acao: "pix_enviado" });
+    });
     it("sem a capacidade, nada muda no fluxo de pedidos", () => {
       const w = build(["catalog_lookup", "order_capture"]);
       expect(w.nodes.some((n) => n.name.includes("Pix"))).toBe(false);

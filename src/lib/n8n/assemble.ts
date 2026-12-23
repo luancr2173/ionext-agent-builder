@@ -128,6 +128,13 @@ function evolutionSend(input: AssembleInput, name: string, instance: string, rem
   };
 }
 
+/**
+ * Item de `source` cujo texto acabou de ser enviado. O nó da Evolution perde o pareamento do n8n quando
+ * recebe mais de um item e tem saída de erro, então `$('...').item` falha: aqui o texto enviado é a chave.
+ */
+export const sentItem = (source: string) =>
+  `$('${source}').all().find((i) => JSON.stringify($json).includes(JSON.stringify(i.json.texto)))?.json`;
+
 /** Vale para foto e arquivo quando o agente cobra por Pix */
 const RECEIPT_NOTE = "Se parece o comprovante do Pix, agradeça e diga que a equipe vai conferir no banco: nunca confirme o pagamento.";
 
@@ -761,7 +768,7 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
       typeVersion: NODE.http.v,
       position: at(4),
       credentials: ordersCred(),
-      parameters: ordersApi("={{ JSON.stringify({ acao: 'avisado', id: $('Tem pedido novo?').item.json.id }) }}"),
+      parameters: ordersApi(`={{ JSON.stringify({ acao: 'avisado', id: ${sentItem("Tem pedido novo?")}?.id }) }}`),
       retryOnFail: true,
       maxTries: 3,
       waitBetweenTries: 1500,
@@ -805,7 +812,7 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
       typeVersion: NODE.http.v,
       position: at(4),
       credentials: ordersCred(),
-      parameters: ordersApi("={{ JSON.stringify({ acao: 'pix_enviado', id: $('Tem Pix para enviar?').item.json.id, parte: $('Tem Pix para enviar?').item.json.parte }) }}"),
+      parameters: ordersApi(`={{ JSON.stringify({ acao: 'pix_enviado', id: ${sentItem("Tem Pix para enviar?")}?.id, parte: ${sentItem("Tem Pix para enviar?")}?.parte }) }}`),
       retryOnFail: true,
       maxTries: 3,
       waitBetweenTries: 1500,
