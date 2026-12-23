@@ -556,7 +556,7 @@ export function assembleWorkflow(input: AssembleInput): N8nWorkflow {
       typeVersion: NODE.httpTool.v,
       credentials: ordersCred(),
       parameters: {
-        toolDescription: `${desc("Calcular_Pedido", "Monta o pedido ou orçamento e calcula o total com os preços do catálogo.")} Use quando souber os itens e as quantidades, e de novo a cada mudança. Antes, busque cada item em Consultar_Catalogo para ter a ref. Nunca some por conta própria. Esta tool não registra o pedido: mostre o resumo ao cliente e espere ele confirmar.`,
+        toolDescription: `${desc("Calcular_Pedido", "Monta o pedido ou orçamento e calcula o total com os preços do catálogo.")} Use quando souber os itens e as quantidades, e de novo só se ele mudar algo. Se o cliente apenas confirmou, não recalcule: use Registrar_Pedido. Antes, busque cada item em Consultar_Catalogo para ter a ref. Nunca some por conta própria. Esta tool não registra o pedido: mostre o resumo ao cliente e espere ele confirmar.`,
         ...ordersApi(`={{ JSON.stringify({ acao: 'calcular', ${contact}, phone: ${MSG}.phone, name: ${MSG}.name, itens: $fromAI('itens', 'Um item por linha, no formato: ref | quantidade | unidade | observação. A ref tem 8 caracteres e vem do catálogo. Exemplo: 1a2b3c4d | 2 | un | sem cebola', 'string'), entrega: $fromAI('entrega', 'entrega, retirada ou a combinar', 'string'), endereco: $fromAI('endereco', 'Endereço de entrega dito pelo cliente. Vazio se não for entrega', 'string'), observacao: $fromAI('observacao', 'Observação geral do pedido. Vazio se não houver', 'string') }) }}`),
       },
     }, "ai_tool");

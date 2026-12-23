@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { brl, buildLines, parseItems, parsePrice, summarize } from "./calc";
+import { brl, buildLines, parseItems, parsePrice, sameOrder, summarize } from "./calc";
 
 const cat = new Map([
   ["aaaaaaaa", { ref: "aaaaaaaa", title: "Pizza grande", price: "R$ 59,90" }],
@@ -41,6 +41,12 @@ describe("pedidos", () => {
     expect(buildLines(parseItems("dddddddd|1|un").items, cat).errors[0]).toContain("não existe");
     expect(buildLines(parseItems("bbbbbbbb|2|un").items, cat).errors[0]).toContain("por kg");
     expect(buildLines(parseItems("aaaaaaaa|1,5|un").items, cat).errors[0]).toContain("inteiro");
+  });
+  it("reconhece o mesmo pedido recalculado e percebe qualquer mudança", () => {
+    const o = (t: string, notes = "", delivery = "retirada") => ({ items: buildLines(parseItems(t).items, cat).lines, delivery, address: "", notes });
+    const base = o("aaaaaaaa|3|un|Guaraná\nbbbbbbbb|1|kg");
+    expect(sameOrder(base, o("bbbbbbbb|1|kg\naaaaaaaa|3|un|guarana"))).toBe(true);
+    for (const x of [o("aaaaaaaa|2|un|guaraná\nbbbbbbbb|1|kg"), o("aaaaaaaa|3|un\nbbbbbbbb|1|kg"), o("aaaaaaaa|3|un|guaraná"), o("aaaaaaaa|3|un|guaraná\nbbbbbbbb|1|kg", "sem sal"), o("aaaaaaaa|3|un|guaraná\nbbbbbbbb|1|kg", "", "entrega")]) expect(sameOrder(base, x)).toBe(false);
   });
   it("formata reais", () => expect(brl(123456789)).toBe("R$ 1.234.567,89"));
 });

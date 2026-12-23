@@ -10,6 +10,7 @@ import { n8n, N8nError } from "../n8n/client";
 import type { AgentPlan, N8nWorkflow } from "../n8n/types";
 import { evolution } from "../evolution";
 import { SMOKE_PREFIX } from "../n8n/assemble";
+import { saveCatalogProducts } from "../knowledge/process";
 
 
 export const sha = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex").slice(0, 16);
@@ -103,31 +104,57 @@ export async function runBuild(buildId: string) {
     // 2. Analisando requisitos (Claude)
     await setStatus("analyzing");
     const productStats = catalog.reduce((a, s) => ({ products: a.products + ((s.stats as { products?: number })?.products ?? 0), withPrice: a.withPrice + ((s.stats as { withPrice?: number })?.withPrice ?? 0) }), { products: 0, withPrice: 0 });
+    // No modo Claude do chat o catálogo vem em trechos. Para montar pedidos, o plano também separa os produtos.
+    const wantsProducts = config.capabilities.includes("order_capture");
+    let catalogText: string | undefined;
+    if (wantsProducts) {
+      if (catalog.length > 1) throw new Error("Para montar pedidos, deixe um catálogo só, com todos os produtos e preços.");
+      const { data: found, error: anyError } = await db.from("knowledge_items").select("id").eq("agent_id", agent.id).eq("kind", "product").in("source_id", catalog.map((s) => s.id)).limit(1);
+      if (anyError) throw new Error(`Não consegui ler o catálogo: ${anyError.message}`);
+      if (!found.length) {
+        const { data: chunks } = await db.from("knowledge_items").select("content").eq("agent_id", agent.id).eq("kind", "chunk").in("source_id", catalog.map((s) => s.id)).order("created_at").limit(1000);
+        catalogText = (chunks ?? []).map((c) => c.content).join("\n---\n");
+        if (catalogText.length > 200_000) throw new Error("O catálogo é grande demais para montar pedidos. Envie um PDF só com os produtos e preços.");
+      }
+    }
     let catalogSummary: string | undefined;
     if (catalog.length) {
       const { data: sample } = await db.from("knowledge_items").select("title, data").eq("agent_id", agent.id).eq("kind", "product").limit(40);
       const cats = [...new Set((sample ?? []).map((s) => (s.data as { category?: string })?.category).filter(Boolean))].slice(0, 15);
       catalogSummary = `${productStats.products} produtos (${productStats.withPrice} com preço). Categorias: ${cats.join(", ") || "não identificadas"}. Exemplos: ${(sample ?? []).slice(0, 12).map((s) => s.title).join("; ")}.`;
     }
-    if (config.capabilities.includes("order_capture") && productStats.withPrice < productStats.products)
+    if (wantsProducts && !catalogText && productStats.withPrice < productStats.products)
       await log("analyzing", `${productStats.products - productStats.withPrice} de ${productStats.products} produtos estão sem preço no catálogo: nos pedidos, eles entram como "preço a confirmar".`, "warn");
     const toolNames = toolNamesFor(config, { catalog: catalog.length > 0, documents: docs.length > 0 });
-    const planCtx = { toolNames, catalogSummary, documentsSummary: docs.length ? docs.map((d) => d.name).join(", ") : undefined };
+    const planCtx = { toolNames, catalogSummary, documentsSummary: docs.length ? docs.map((d) => d.name).join(", ") : undefined, catalogText };
     let plan: AgentPlan;
-    if (build.plan) {
+    // um plano reaproveitado não pode trazer preços de um catálogo antigo
+    const catalogHash = catalogText ? sha(catalogText) : undefined;
+    const planIsCurrent = !catalogHash || (build.plan_request as { catalogHash?: string } | null)?.catalogHash === catalogHash;
+    if (build.plan && planIsCurrent) {
       plan = normalizePlan(build.plan as Partial<AgentPlan>);
       await log("analyzing", "Plano recebido do Claude (chat). Continuando a construção.");
     } else if (env.engineerMode() === "claude_chat") {
       // Modo assinatura: o pedido fica salvo e o Claude do chat escreve o plano em builds.plan.
       await db.from("builds").update({
         status: "awaiting_engineer",
-        plan_request: { configHash: sha(config), system: PLAN_SYSTEM, user: planPrompt(config, planCtx), schema: PLAN_SCHEMA, toolNames, agentName: config.identity.agentName, clientName: config.identity.clientName },
+        plan: null,
+        plan_request: { configHash: sha(config), catalogHash, system: PLAN_SYSTEM, user: planPrompt(config, planCtx), schema: PLAN_SCHEMA, toolNames, agentName: config.identity.agentName, clientName: config.identity.clientName },
       }).eq("id", buildId);
       await log("analyzing", "Aguardando o Claude: no chat do Claude, peça “constrói os agentes pendentes do Agent Builder”. A construção continua sozinha quando o plano chegar.", "warn");
       return;
     } else {
       await log("analyzing", `Claude projetando o agente (${engineerModel()})…`, "info", { toolNames });
       plan = await planAgent(config, planCtx);
+    }
+    if (catalogText) {
+      if (!plan.catalogProducts?.length) {
+        await db.from("builds").update({ plan: null }).eq("id", buildId);
+        throw new Error("O plano veio sem os produtos do catálogo, e o agente precisa deles para montar pedidos. Clique em Tentar de novo.");
+      }
+      const saved = await saveCatalogProducts(db, agent.id, catalog[0].id, plan.catalogProducts);
+      await db.from("knowledge_sources").update({ stats: { ...(catalog[0].stats as object), ...saved } }).eq("id", catalog[0].id);
+      await log("analyzing", `${saved.products} produtos separados do catálogo, ${saved.withPrice} com preço.${saved.withPrice < saved.products ? " Os sem preço entram nos pedidos como \"preço a confirmar\"." : ""}`, saved.withPrice < saved.products ? "warn" : "info");
     }
     for (const n of plan.architectureNotes) await log("analyzing", n);
     for (const w of plan.warnings) await log("analyzing", w, "warn");

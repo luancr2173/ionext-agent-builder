@@ -2,7 +2,7 @@ import { randomInt } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { sha } from "@/lib/build/pipeline";
-import { buildLines, orderCode, parseItems, summarize, type CatalogProduct } from "@/lib/orders/calc";
+import { buildLines, orderCode, parseItems, sameOrder, summarize, type CatalogProduct, type OrderLine } from "@/lib/orders/calc";
 import { supabaseAdmin } from "@/lib/supabase/server";
 
 /**
@@ -59,13 +59,24 @@ export async function POST(req: Request) {
     if (r.errors.length) return say(`Pedido não calculado. ${r.errors.join(" ")}`);
     const s = summarize(r.lines, { delivery, address: p.endereco.trim(), notes: p.observacao.trim() });
 
+    // A IA às vezes recalcula o mesmo pedido quando o cliente confirma: vale o resumo que ele já viu
+    const { data: seen, error: seenError } = await db.from("agent_orders").select("items, delivery, address, notes, draft_message_id")
+      .eq("agent_id", agent.id).eq("contact_jid", p.jid).eq("status", "rascunho").gte("created_at", new Date(Date.now() - HORAS_VALIDADE * 3600_000).toISOString())
+      .order("created_at", { ascending: false }).limit(1);
+    if (seenError) return fail(seenError);
+    const address = delivery === "entrega" ? p.endereco.trim() : "";
+    if (seen?.[0] && sameOrder({ ...seen[0], items: seen[0].items as OrderLine[] }, { items: r.lines, delivery, address, notes: p.observacao }))
+      return say(seen[0].draft_message_id === p.messageId
+        ? `Este pedido já foi calculado agora. Mostre o resumo ao cliente e pergunte se pode confirmar:\n${s.text}`
+        : `Nada mudou: é o mesmo resumo que o cliente já viu. Se a última mensagem dele confirma o pedido, use Registrar_Pedido agora, sem mostrar o resumo de novo. Se não confirma, responda ao que ele disse.\n${s.text}`);
+
     const old = await db.from("agent_orders").update({ status: "substituido" }).eq("agent_id", agent.id).eq("contact_jid", p.jid).eq("status", "rascunho");
     if (old.error) return fail(old.error);
     for (let attempt = 0; attempt < 3; attempt++) {
       const code = orderCode((n) => randomInt(n));
       const { error: e } = await db.from("agent_orders").insert({
         agent_id: agent.id, code, contact_jid: p.jid, contact_phone: p.phone, contact_name: p.name, items: r.lines, total_cents: s.total, has_pending: s.pending,
-        delivery, address: delivery === "entrega" ? p.endereco.trim() : "", notes: p.observacao.trim(), summary: s.text, draft_message_id: p.messageId,
+        delivery, address, notes: p.observacao.trim(), summary: s.text, draft_message_id: p.messageId,
       });
       if (!e) return say(`Pedido calculado, mas ainda NÃO registrado. Mostre este resumo ao cliente sem mudar nomes nem valores e pergunte se pode confirmar:\n${s.text}\nSó use Registrar_Pedido depois que ele responder confirmando.`);
       if (e.code !== "23505") return fail(e);

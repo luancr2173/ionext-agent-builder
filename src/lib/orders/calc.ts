@@ -76,6 +76,16 @@ export function summarize(lines: OrderLine[], o: { delivery: Delivery; address: 
   return { total, pending, text };
 }
 
+type Comparable = { items: OrderLine[]; delivery: string; address: string; notes: string };
+/** Mesmo pedido, ignorando acento, maiúscula, pontuação e a ordem dos itens. */
+export function sameOrder(a: Comparable, b: Comparable) {
+  const t = (s: string) => plain(s).replace(/[^a-z0-9]+/g, " ").trim();
+  const key = (o: Comparable) => JSON.stringify([
+    o.items.map((l) => [l.ref, l.qty, l.unit, l.unitCents, t(l.note)].join("|")).sort(), o.delivery, t(o.address), t(o.notes),
+  ]);
+  return key(a) === key(b);
+}
+
 /** Código curto, sem letras e números parecidos. */
 export function orderCode(random: (max: number) => number) {
   const abc = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";

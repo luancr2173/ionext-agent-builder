@@ -110,6 +110,18 @@ const planTool: Anthropic.Tool = {
       followupMessages: { type: "array", items: { type: "string" }, description: "Mensagens de follow-up em ordem (use {nome} onde entra o primeiro nome com espaço)." },
       handoffNotice: { type: "string", description: "Texto curto do aviso enviado à equipe quando o atendimento é transferido." },
       architectureNotes: { type: "array", items: { type: "string" }, description: "Decisões de arquitetura em frases curtas, para o log." },
+      catalogProducts: {
+        type: "array",
+        description: "Só quando pedido no texto: todos os produtos do catálogo, sem inventar nada.",
+        items: {
+          type: "object",
+          properties: {
+            name: { type: "string" }, price: { type: "string", description: "Preço exatamente como aparece, com moeda e unidade. Omitir se não houver." },
+            code: { type: "string" }, category: { type: "string" }, description: { type: "string" }, attributes: { type: "object", additionalProperties: { type: "string" } },
+          },
+          required: ["name"],
+        },
+      },
       warnings: { type: "array", items: { type: "string" }, description: "Lacunas ou riscos que o operador precisa saber (ex.: catálogo sem preços)." },
     },
     required: ["systemPrompt", "toolDescriptions", "followupMessages", "handoffNotice", "architectureNotes", "warnings"],
@@ -120,6 +132,8 @@ export type PlanContext = {
   toolNames: string[];
   catalogSummary?: string;
   documentsSummary?: string;
+  /** texto do catálogo quando os produtos ainda não foram separados */
+  catalogText?: string;
 };
 
 export const PLAN_SYSTEM = `Você é o engenheiro de agentes de IA da IONEXT. Constrói agentes de atendimento e vendas para WhatsApp que parecem humanos e convertem.\n\n${JULIA_PLAYBOOK}`;
@@ -154,6 +168,8 @@ ${config.capabilities.includes("followup") ? `## Follow-up\nEscreva ${config.fol
 
 ${ctx.toolNames.includes("Calcular_Pedido") ? `## Pedidos\nO servidor calcula preço e total; o agente nunca soma nem informa total por conta própria. No prompt, deixe claro: (1) buscar cada item em Consultar_Catalogo e usar a ref que vem no resultado, sem mostrar a ref ao cliente; (2) perguntar quantidade, variação e entrega ou retirada, uma pergunta por vez; (3) usar Calcular_Pedido e mostrar o resumo sem mudar nomes nem valores; (4) só usar Registrar_Pedido depois que o cliente responder confirmando aquele resumo ("sim", "pode confirmar"); se ele mudar qualquer coisa, calcular de novo; (5) depois de registrar, dizer que a equipe vai confirmar e combinar o pagamento, sem prometer prazo. Se o cliente só quer o orçamento, calcular e mostrar, sem registrar.` : ""}
 
+${ctx.catalogText ? `## Separar os produtos do catálogo (obrigatório)\nEste agente monta pedidos e precisa de cada produto com o preço. Devolva em catalogProducts todos os produtos do texto abaixo, um por variação com preço próprio (tamanho, peso), com o nome completo e o preço exatamente como está escrito. Os trechos podem se repetir nas bordas: não duplique. Não invente nem arredonde preço; sem preço, omita o campo.\n\n<catalogo>\n${ctx.catalogText}\n</catalogo>` : ""}
+
 Regras do prompt de sistema:
 - Escreva em segunda pessoa ("Você é…"), com seções: identidade, objetivo, como conversar, uso de cada tool, regras de segurança, quando transferir (se houver).
 - Seja específico para o segmento do cliente; não use texto genérico de chatbot.
@@ -180,6 +196,7 @@ export function normalizePlan(p: Partial<AgentPlan>): AgentPlan {
   return {
     systemPrompt: p.systemPrompt,
     toolDescriptions: p.toolDescriptions ?? {},
+    ...(Array.isArray(p.catalogProducts) ? { catalogProducts: p.catalogProducts.filter((x) => x && typeof x.name === "string" && x.name.trim()) } : {}),
     followupMessages: Array.isArray(p.followupMessages) ? p.followupMessages : [],
     handoffNotice: p.handoffNotice ?? "",
     architectureNotes: p.architectureNotes ?? [],

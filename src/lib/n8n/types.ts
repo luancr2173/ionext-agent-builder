@@ -32,6 +32,8 @@ export type N8nWorkflow = {
 
 /** Plano produzido pelo Claude (engenheiro do agente) */
 export type AgentPlan = {
+  /** produtos lidos do catálogo pelo Claude do chat, quando o agente monta pedidos */
+  catalogProducts?: { name: string; price?: string; code?: string; category?: string; description?: string; attributes?: Record<string, string> }[];
   systemPrompt: string;
   toolDescriptions: Partial<Record<string, string>>;
   followupMessages: string[];

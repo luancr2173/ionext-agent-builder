@@ -180,3 +180,20 @@ export async function processSource(sourceId: string) {
     throw e;
   }
 }
+
+/** Grava os produtos que o Claude do chat separou do catálogo (os trechos de texto continuam na base). */
+export async function saveCatalogProducts(db: ReturnType<typeof supabaseAdmin>, agentId: string, sourceId: string, products: ExtractedProduct[]) {
+  const seen = new Set<string>();
+  const unique = products.filter((p) => {
+    const key = `${p.code ?? ""}|${p.name}|${p.price ?? ""}`.toLowerCase();
+    return !seen.has(key) && !!seen.add(key);
+  });
+  const texts = unique.map(productToText);
+  const vectors = await embed(unique.map((p, i) => `${p.name}\n${texts[i]}`));
+  const rows = unique.map((p, i) => ({ source_id: sourceId, agent_id: agentId, kind: "product", title: p.name, content: texts[i], data: p, embedding: toPgVector(vectors[i]) }));
+  for (let i = 0; i < rows.length; i += 200) {
+    const { error } = await db.from("knowledge_items").insert(rows.slice(i, i + 200));
+    if (error) throw new Error(`Falha ao gravar os produtos do catálogo: ${error.message}`);
+  }
+  return { products: unique.length, withPrice: unique.filter((p) => p.price).length };
+}
