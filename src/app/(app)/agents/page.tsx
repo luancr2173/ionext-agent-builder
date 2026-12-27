@@ -1,8 +1,9 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Bot, Plus, Search, BookOpen, Workflow } from "lucide-react";
 import { api, Button, cx, Input, PageHeader, StatusPill } from "@/components/ui";
+import { AppClients } from "@/components/app-clients";
 import { CAPABILITIES, type AgentConfig } from "@/lib/agent-config";
 
 type Row = {
@@ -23,9 +24,10 @@ export default function AgentsPage() {
   const [error, setError] = useState("");
   const [q, setQ] = useState("");
 
-  useEffect(() => {
+  const load = useCallback(() => {
     api<{ agents: Row[] }>("/api/agents").then((r) => setRows(r.agents)).catch((e) => setError(e.message));
   }, []);
+  useEffect(load, [load]);
 
   const filtered = useMemo(
     () => (rows ?? []).filter((r) => `${r.name} ${r.clients?.name ?? ""}`.toLowerCase().includes(q.toLowerCase())),
@@ -57,6 +59,8 @@ export default function AgentsPage() {
           </div>
         ))}
       </div>
+
+      <AppClients onChange={load} />
 
       {rows && rows.length > 0 && (
         <div className="relative mb-4 max-w-xs">

@@ -80,7 +80,9 @@ PGHOST=/tmp/pg PGPORT=54329 PGUSER=postgres scripts/test-migrations.sh   # só e
 
 O dono da empresa cria a conta, cadastra a empresa e personaliza a IA em cinco etapas. Tudo é salvo por `app_create_company` e `app_save_agent`. O teste da IA e a contratação ainda não existem no app.
 
-Taxa, tempos e chave Pix ficam na etapa de funções (`config.pedidos` e `config.pix`), só quando a função está ligada. Ao montar o agente no Builder, copie para `orders` e `pix`. O Pix exige Pedidos: a tela liga os dois juntos e `app_quote` recusa o Pix sozinho.
+Taxa, tempos e chave Pix ficam na etapa de funções (`config.pedidos` e `config.pix`), só quando a função está ligada. O Pix exige Pedidos: a tela liga os dois juntos e `app_quote` recusa o Pix sozinho.
+
+Quem conclui as cinco etapas vira um rascunho no Builder quando alguém da equipe abre a lista de agentes (`/api/app-clients`, regras em `src/lib/cliente/builder.ts`). O PDF e as respostas longas entram como fontes. Enquanto o agente não foi implantado, o que o cliente muda no app entra sozinho; depois, a equipe vê o antes e depois e escolhe o que aplicar. `company_agents.importado` guarda o último cadastro levado (migration `0008`, que vai antes do deploy).
 
 No Supabase Auth, a lista de URLs permitidas precisa ter `https://<domínio>/app/auth`, para onde apontam os links de confirmação e de nova senha. Antes de receber clientes, configure um SMTP próprio: o envio padrão do Supabase é só para teste.
 

@@ -181,6 +181,11 @@ export async function processSource(sourceId: string) {
   }
 }
 
+/** Uma de cada vez; o erro de cada arquivo fica gravado na própria fonte. */
+export async function processarFontes(ids: string[]) {
+  for (const id of ids) await processSource(id).catch((e) => console.error("processSource", id, e));
+}
+
 /** Grava os produtos que o Claude do chat separou do catálogo (os trechos de texto continuam na base). */
 export async function saveCatalogProducts(db: ReturnType<typeof supabaseAdmin>, agentId: string, sourceId: string, products: ExtractedProduct[]) {
   const seen = new Set<string>();
