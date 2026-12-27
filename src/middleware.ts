@@ -16,7 +16,7 @@ export async function middleware(req: NextRequest) {
   const { data } = await sb.auth.getUser();
   const path = req.nextUrl.pathname;
   const noApp = path === "/app" || path.startsWith("/app/"); // app do cliente: login próprio
-  const appPublico = noApp && !/^\/app\/(empresa|personalizar|resumo|nova-senha)(\/|$)/.test(path);
+  const appPublico = noApp && !/^\/app\/(empresa|personalizar|resumo|contratar|pagamento|nova-senha)(\/|$)/.test(path);
   const isPublic = path.startsWith("/login") || path.startsWith("/api/") || appPublico;
   if (!data.user && !isPublic) {
     const to = req.nextUrl.clone();

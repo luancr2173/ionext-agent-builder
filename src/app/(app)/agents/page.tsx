@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Bot, Plus, Search, BookOpen, Workflow } from "lucide-react";
 import { api, Button, cx, Input, PageHeader, StatusPill } from "@/components/ui";
 import { AppClients } from "@/components/app-clients";
+import { Contratos } from "@/components/contratos";
 import { CAPABILITIES, type AgentConfig } from "@/lib/agent-config";
 
 type Row = {
@@ -60,6 +61,7 @@ export default function AgentsPage() {
         ))}
       </div>
 
+      <Contratos />
       <AppClients onChange={load} />
 
       {rows && rows.length > 0 && (

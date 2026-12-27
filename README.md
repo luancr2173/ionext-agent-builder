@@ -78,13 +78,26 @@ PGHOST=/tmp/pg PGPORT=54329 PGUSER=postgres scripts/test-migrations.sh   # só e
 
 ## App do cliente (`/app`)
 
-O dono da empresa cria a conta, cadastra a empresa e personaliza a IA em cinco etapas. Tudo é salvo por `app_create_company` e `app_save_agent`. O teste da IA e a contratação ainda não existem no app.
+O dono da empresa cria a conta, cadastra a empresa e personaliza a IA em cinco etapas. Tudo é salvo por `app_create_company` e `app_save_agent`. O teste da IA ainda não existe no app.
 
 Taxa, tempos e chave Pix ficam na etapa de funções (`config.pedidos` e `config.pix`), só quando a função está ligada. O Pix exige Pedidos: a tela liga os dois juntos e `app_quote` recusa o Pix sozinho.
 
 Quem conclui as cinco etapas vira um rascunho no Builder quando alguém da equipe abre a lista de agentes (`/api/app-clients`, regras em `src/lib/cliente/builder.ts`). O PDF e as respostas longas entram como fontes. Enquanto o agente não foi implantado, o que o cliente muda no app entra sozinho; depois, a equipe vê o antes e depois e escolhe o que aplicar. `company_agents.importado` guarda o último cadastro levado (migration `0008`, que vai antes do deploy).
 
 No Supabase Auth, a lista de URLs permitidas precisa ter `https://<domínio>/app/auth`, para onde apontam os links de confirmação e de nova senha. Antes de receber clientes, configure um SMTP próprio: o envio padrão do Supabase é só para teste.
+
+## Contratação e mensalidade (Asaas)
+
+A contratação só abre no app quando `ASAAS_API_KEY` e `ASAAS_WEBHOOK_TOKEN` existem. Sem elas, o resumo continua dizendo que ainda não abriu.
+
+1. O cliente escolhe plano e forma em `/app/contratar`. `app_accept_contract` calcula o preço e guarda o aceite com a versão do texto (`src/lib/cobranca/contrato.ts`).
+2. A equipe constrói o agente e toca em **Colocar no ar**, na lista de agentes. `app_staff_go_live` recusa funções diferentes das contratadas e começa o mês grátis.
+3. Pix e boleto são cadastrados no Asaas nessa hora, com a primeira cobrança depois do mês grátis. No cartão, o cliente abre a tela do Asaas por `/app/pagamento`; os dados do cartão nunca passam por este servidor.
+4. O webhook (`/api/webhooks/asaas`) só diz qual cliente mudou. `conciliar` lê a situação de volta na API, então aviso repetido, fora de ordem ou perdido não estraga nada. Abrir a lista de agentes ou a tela de pagamento também concilia.
+
+Atraso não desliga o agente sozinho: a equipe vê "Pagamento em atraso" e decide. Só são apagadas no Asaas as assinaturas criadas pelo app.
+
+**Para ligar:** migration `0009` antes do deploy; as três variáveis `ASAAS_*` na Vercel; no Asaas, um webhook para `<APP_URL>/api/webhooks/asaas` com o mesmo token e os eventos de cobranças, assinaturas e checkout. Teste primeiro com a chave do sandbox.
 
 ## Pedidos e orçamentos (`order_capture`)
 

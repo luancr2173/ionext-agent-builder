@@ -33,6 +33,11 @@ export const env = {
   ignoredNumbers: () => opt("IGNORED_NUMBERS")?.split(",").map((n) => n.trim()).filter(Boolean),
   evolutionUrl: () => opt("EVOLUTION_API_URL")?.replace(/\/$/, ""),
   evolutionKey: () => opt("EVOLUTION_API_KEY"),
+  /** Asaas: com as duas, a contratação abre no app do cliente */
+  asaasUrl: () => (opt("ASAAS_API_URL") ?? "https://api-sandbox.asaas.com/v3").replace(/\/$/, ""),
+  asaasKey: () => opt("ASAAS_API_KEY"),
+  asaasWebhookToken: () => opt("ASAAS_WEBHOOK_TOKEN"),
+  contratacaoAberta: () => !!opt("ASAAS_API_KEY") && !!opt("ASAAS_WEBHOOK_TOKEN"),
   credentialId: (k: CredentialKey) => opt(CREDENTIALS[k].env),
 };
 

@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Check, ChevronRight, TriangleAlert } from "lucide-react";
-import { Conteudo, Lista, Titulo } from "@/components/cliente/ui";
+import { BotaoLink, Conteudo, Lista, Rodape, Titulo } from "@/components/cliente/ui";
 import { apresentacao, ETAPAS, JEITOS, RAMOS, lacunas, mascaraTelefone, reais } from "@/lib/cliente/config";
 import { exigirAgente, proximaRota } from "@/lib/cliente/servidor";
+import { dataBr, type StatusAssinatura } from "@/lib/cobranca/estado";
+import { env } from "@/lib/env";
 import { supabaseServer } from "@/lib/supabase/server";
 
 export default async function Resumo() {
@@ -11,7 +13,19 @@ export default async function Resumo() {
   const { nome, config: c } = conta.agente;
   if (c.etapa < ETAPAS.length) redirect(proximaRota(conta));
   const sb = await supabaseServer();
-  const [{ data: valor }, { data: fs }] = await Promise.all([sb.rpc("app_quote", { p_plan: "semestral", p_features: c.funcoes }), sb.from("app_features").select("slug, nome")]);
+  const [{ data: valor }, { data: fs }, { data: plano, error }] = await Promise.all([
+    sb.rpc("app_quote", { p_plan: "semestral", p_features: c.funcoes }),
+    sb.from("app_features").select("slug, nome"),
+    sb.from("subscriptions").select("status, mensalidade, features, gratis_ate, gateway_id, app_plans(nome)").eq("company_id", conta.empresa.id).neq("status", "cancelada").maybeSingle(),
+  ]);
+  if (error) throw error;
+  const status = plano?.status as StatusAssinatura | undefined;
+  const mudouFuncoes = !!plano && [...plano.features].sort().join() !== [...new Set(c.funcoes)].sort().join();
+  const situacao = plano && {
+    aguardando_ativacao: "Contratado. A IONEXT vai falar com você para ligar a IA no seu WhatsApp.",
+    gratis: `No ar. Mês grátis até ${plano.gratis_ate ? dataBr(plano.gratis_ate) : ""}.${plano.gateway_id ? "" : " Cadastre o pagamento."}`,
+    ativa: plano.gateway_id ? "No ar, com o pagamento em dia." : "No ar. Cadastre o pagamento.", inadimplente: "Pagamento em atraso.", cancelamento_pedido: "Cancelamento pedido. A IONEXT vai falar com você.", cancelada: "",
+  }[status!];
   const falta = lacunas(c);
   const extras = c.funcoes.map((s) => fs?.find((f) => f.slug === s)?.nome ?? s);
   const linhas = [
@@ -35,13 +49,22 @@ export default async function Resumo() {
             </Link>
           ))}
         </Lista>
-        {typeof valor === "number" && (
+        {plano ? (
+          <Link href="/app/pagamento" className="flex items-center gap-3 rounded-[20px] border border-line bg-surface p-4">
+            <span className="min-w-0 flex-1"><span className="block font-medium">Plano {(plano.app_plans as unknown as { nome: string }).nome}, {reais(plano.mensalidade)} por mês</span><span className={`block text-sm ${status === "inadimplente" ? "text-err" : "text-muted"}`}>{situacao}</span></span>
+            <ChevronRight className="size-5 shrink-0 text-muted" aria-hidden />
+          </Link>
+        ) : typeof valor === "number" && (
           <div className="flex items-end justify-between gap-4 rounded-[20px] border border-line bg-surface p-4">
             <p className="text-sm text-muted">Por mês, no plano semestral, depois do mês grátis</p><p className="text-xl font-semibold tracking-tight whitespace-nowrap">{reais(valor)}</p>
           </div>
         )}
-        <p className="text-sm leading-5 text-muted">O teste da IA e a contratação ainda não estão abertos. Deixar tudo pronto não custa nada.</p>
+        {mudouFuncoes && (
+          <p className="text-sm leading-5 text-warn">{status === "aguardando_ativacao" ? "Você mudou as funções depois de contratar. Atualize a contratação para valer o preço novo." : "As funções marcadas são diferentes das contratadas. Fale com a IONEXT para mudar o plano."}</p>
+        )}
+        {!plano && !env.contratacaoAberta() && <p className="text-sm leading-5 text-muted">O teste da IA e a contratação ainda não estão abertos. Deixar tudo pronto não custa nada.</p>}
       </Conteudo>
+      {env.contratacaoAberta() && (!plano || (mudouFuncoes && status === "aguardando_ativacao")) && <Rodape><BotaoLink href="/app/contratar">{plano ? "Atualizar contratação" : "Ver planos e contratar"}</BotaoLink></Rodape>}
     </>
   );
 }
