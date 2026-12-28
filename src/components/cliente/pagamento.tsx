@@ -9,7 +9,7 @@ import { fimDaFidelidade } from "@/lib/cobranca/contrato";
 import { dataBr, FORMAS_COBRANCA, type Forma, type StatusAssinatura } from "@/lib/cobranca/estado";
 
 type Dados = {
-  plano: string; mensalidade: number; status: StatusAssinatura; forma: Forma; gratisAte: string | null; primeira: string | null; fidelidadeAte: string | null; cadastrado: boolean; jaPagou: boolean;
+  plano: string; mensalidade: number; status: StatusAssinatura; forma: Forma; gratisAte: string | null; primeira: string | null; fidelidadeAte: string | null; cadastrado: boolean; jaPagou: boolean; multa: number;
   cobranca: { valor: number; vence: string; atrasada: boolean; fatura: string | null; boleto: string | null } | null;
   pix: { codigo: string; imagem: string } | null;
 };
@@ -56,6 +56,7 @@ export function Pagamento({ dados: d, voltouDoCartao }: { dados: Dados | null; v
         <div className="h-[60px]" />
         <Conteudo>
           <Titulo apoio={naHora ? "Você não paga nada, e a IA deixa de atender." : `A IONEXT recebe o pedido e fala com você. ${fimDaFidelidade(d.fidelidadeAte)}.`}>{naHora ? "Cancelar o plano?" : "Pedir o cancelamento?"}</Titulo>
+          {!naHora && d.multa > 0 && <p className="rounded-[14px] bg-warn/[0.12] px-4 py-3 text-sm leading-5">Sair antes do fim da fidelidade tem multa de <strong>{reais(d.multa)}</strong>, calculada sobre as mensalidades que faltam.</p>}
           <AreaTexto rotulo="O que aconteceu? (opcional)" maxLength={500} value={motivo} onChange={(e) => setMotivo(e.target.value)} />
           <Erro>{erro}</Erro>
         </Conteudo>
@@ -75,7 +76,7 @@ export function Pagamento({ dados: d, voltouDoCartao }: { dados: Dados | null; v
     gratis: ["Você está no mês grátis", `Vai até ${d.gratisAte ? dataBr(d.gratisAte) : ""}. A primeira cobrança é em ${d.primeira ? dataBr(d.primeira) : ""}.`],
     ativa: d.cadastrado ? ["Seu plano está em dia", ""] : ["Falta cadastrar o pagamento", "Cadastre para manter a IA atendendo."],
     inadimplente: ["Pagamento em atraso", "Regularize para manter a IA atendendo."],
-    cancelamento_pedido: ["Cancelamento pedido", "A IONEXT vai falar com você para concluir."],
+    cancelamento_pedido: ["Cancelamento pedido", `A IONEXT vai falar com você para concluir.${d.multa ? ` Multa pela saída antecipada: ${reais(d.multa)}.` : ""}`],
     cancelada: ["Plano cancelado", ""],
   }[d.status];
   return (

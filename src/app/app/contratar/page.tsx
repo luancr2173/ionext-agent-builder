@@ -13,7 +13,7 @@ export default async function PaginaContratar() {
   if (!env.contratacaoAberta()) redirect("/app/resumo");
   const sb = await supabaseServer();
   const [planos, funcoes, atual, gratis] = await Promise.all([
-    sb.from("app_plans").select("slug, nome, preco_base, preco_funcao, fidelidade_meses").order("ordem"),
+    sb.from("app_plans").select("slug, nome, preco_base, preco_funcao, fidelidade_meses, multa_pct").order("ordem"),
     sb.from("app_features").select("slug, nome").in("slug", c.funcoes),
     sb.from("subscriptions").select("status, plan_slug, forma_pagamento").eq("company_id", conta.empresa.id).neq("status", "cancelada").maybeSingle(),
     sb.rpc("app_free_month"),

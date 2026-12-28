@@ -25,6 +25,7 @@ export function Contratos() {
   const [lista, setLista] = useState<Contrato[]>([]);
   const [erro, setErro] = useState("");
   const [aberto, setAberto] = useState<{ c: Contrato; acao: keyof typeof ACOES } | null>(null);
+  const [cobrar, setCobrar] = useState(true);
   const [ocupado, setOcupado] = useState(false);
   const ler = useCallback(async () => {
     try { setLista((await api<{ contratos: Contrato[] }>("/api/contratos")).contratos); setErro(""); } catch (e) { setErro((e as Error).message); }
@@ -35,7 +36,7 @@ export function Contratos() {
     if (!aberto) return;
     setOcupado(true);
     try {
-      const r = await api<{ aviso: string }>(`/api/contratos/${aberto.c.id}`, { method: "POST", json: { acao: aberto.acao } });
+      const r = await api<{ aviso: string }>(`/api/contratos/${aberto.c.id}`, { method: "POST", json: aberto.acao === "encerrar" ? { acao: "encerrar", cobrarMulta: cobrar && aberto.c.multa > 0, multa: aberto.c.multa } : { acao: "ativar" } });
       toast({ kind: "success", title: aberto.acao === "ativar" ? "Cliente no ar" : "Contrato encerrado", body: r.aviso });
     } catch (e) { toast({ kind: "error", title: "Não deu certo", body: (e as Error).message }); }
     setAberto(null); setOcupado(false);
@@ -54,7 +55,7 @@ export function Contratos() {
               <p className="text-xs break-words text-muted">{c.aviso}</p>
             </div>
             <span className={cx("rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap", ESTADO[c.status].cls)}>{ESTADO[c.status].texto}</span>
-            {c.pode && <Button size="sm" variant={c.pode === "ativar" ? "primary" : "secondary"} onClick={() => setAberto({ c, acao: c.pode! })}>{ACOES[c.pode].botao}</Button>}
+            {c.pode && <Button size="sm" variant={c.pode === "ativar" ? "primary" : "secondary"} onClick={() => { setCobrar(true); setAberto({ c, acao: c.pode! }); }}>{ACOES[c.pode].botao}</Button>}
             {c.agenteId && <Link href={`/agents/${c.agenteId}`} className="inline-flex h-8 items-center rounded-lg border border-line bg-surface-2 px-3 text-[13px] font-medium hover:border-line-strong">Abrir agente</Link>}
           </li>
         ))}
@@ -62,6 +63,12 @@ export function Contratos() {
       {aberto && (
         <Modal open onClose={() => setAberto(null)} title={ACOES[aberto.acao].titulo}>
           <p className="text-sm text-muted">{aberto.c.empresa}. {ACOES[aberto.acao].texto}</p>
+          {aberto.acao === "encerrar" && aberto.c.multa > 0 && (
+            <label className="mt-4 flex cursor-pointer gap-3 text-sm">
+              <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-[var(--accent)]" checked={cobrar} onChange={(e) => setCobrar(e.target.checked)} />
+              <span>Cobrar a multa de {reais(aberto.c.multa)} pelo Asaas<span className="block text-xs text-muted">Vence em 7 dias. Desmarque para dispensar o cliente da multa.</span></span>
+            </label>
+          )}
           <div className="mt-4 flex justify-end"><Button variant="primary" loading={ocupado} onClick={agir}>{ACOES[aberto.acao].botao}</Button></div>
         </Modal>
       )}

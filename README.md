@@ -97,6 +97,8 @@ A contratação só abre no app quando `ASAAS_API_KEY` e `ASAAS_WEBHOOK_TOKEN` e
 
 Atraso não desliga o agente sozinho: a equipe vê "Pagamento em atraso" e decide. Só são apagadas no Asaas as assinaturas criadas pelo app.
 
+Quem sai antes do fim da fidelidade, a pedido ou por falta de pagamento, paga multa: `app_plans.multa_pct` por cento das mensalidades que faltam vencer (`private.exit_fee`). O percentual é copiado para o contrato no aceite, e o valor é fixado no dia do pedido. Ao encerrar, a equipe escolhe entre cobrar pelo Asaas e dispensar.
+
 **Para ligar:** migration `0009` antes do deploy; as três variáveis `ASAAS_*` na Vercel; no Asaas, um webhook para `<APP_URL>/api/webhooks/asaas` com o mesmo token e os eventos de cobranças, assinaturas e checkout. Teste primeiro com a chave do sandbox.
 
 ## Pedidos e orçamentos (`order_capture`)

@@ -39,6 +39,9 @@ export const asaas = {
     try { await chamar("DELETE", `/subscriptions/${encodeURIComponent(id)}`); } catch (e) { if (!(e instanceof AsaasError && e.status === 404)) throw e; }
   },
   cobrancas: (assinatura: string) => listar<CobrancaAsaas>(`/subscriptions/${encodeURIComponent(assinatura)}/payments`),
+  cobrancasPorReferencia: (ref: string) => listar<CobrancaAsaas>(`/payments?externalReference=${encodeURIComponent(ref)}`),
+  /** Cobrança avulsa: o cliente escolhe Pix, boleto ou cartão na fatura. */
+  criarCobranca: (c: { customer: string; value: number; dueDate: string; description: string; externalReference: string }) => chamar<CobrancaAsaas>("POST", "/payments", { ...c, billingType: "UNDEFINED" }),
   pix: (cobranca: string) => chamar<{ encodedImage: string; payload: string }>("GET", `/payments/${encodeURIComponent(cobranca)}/pixQrCode`),
   /** Tela do Asaas onde o cliente digita o cartão: os dados do cartão nunca passam por aqui. */
   criarCheckoutCartao: (c: { customer: string; value: number; nextDueDate: string; nome: string; descricao: string; externalReference: string; voltar: string; imagem: string }) =>

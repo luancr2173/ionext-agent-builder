@@ -8,7 +8,7 @@ import { condicoes, DADOS, VERSAO_CONTRATO } from "@/lib/cobranca/contrato";
 import { FORMAS_COBRANCA, type Forma } from "@/lib/cobranca/estado";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 
-type Plano = { slug: string; nome: string; preco_base: number; preco_funcao: number; fidelidade_meses: number };
+type Plano = { slug: string; nome: string; preco_base: number; preco_funcao: number; fidelidade_meses: number; multa_pct: number };
 const RADIO = "relative flex min-h-[60px] cursor-pointer items-center gap-3 px-4 py-3 has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-[var(--accent-text)]";
 const Marca = ({ ligada }: { ligada: boolean }) => <span aria-hidden className={`grid size-5 shrink-0 place-items-center rounded-full border ${ligada ? "border-accent" : "border-line-strong"}`}>{ligada && <span className="size-2.5 rounded-full bg-accent" />}</span>;
 

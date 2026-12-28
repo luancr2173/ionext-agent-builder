@@ -2,7 +2,7 @@ import "server-only";
 import { env } from "../env";
 import { HttpError, type requireUser } from "../supabase/server";
 import { dataBr, FORMAS_COBRANCA, hojeBrasilia, type Assinatura } from "./estado";
-import { conciliar, prepararPagamento } from "./servidor";
+import { cobrarMulta, conciliar, prepararPagamento } from "./servidor";
 
 type Sessao = Awaited<ReturnType<typeof requireUser>>;
 type AgenteDoApp = { id: string; nome: string; status: string; builder_agent_id: string | null; agents: { active: boolean; n8n_workflow_id: string | null } | null };
@@ -10,12 +10,12 @@ type Linha = Assinatura & { cancelada_em: string | null; motivo_cancelamento: st
 
 export type Contrato = {
   id: string; empresa: string; plano: string; mensalidade: number; forma: string; status: Assinatura["status"]; agenteId: string | null;
-  aviso: string; pode: "ativar" | "encerrar" | null;
+  aviso: string; pode: "ativar" | "encerrar" | null; /** centavos; só para quem pode ser encerrado */ multa: number;
 };
 const COLUNAS = "*, app_plans(nome), companies(nome, company_agents(id, nome, status, builder_agent_id, agents(active, n8n_workflow_id)))";
 const agenteDe = (l: Linha) => (Array.isArray(l.companies.company_agents) ? l.companies.company_agents[0] : l.companies.company_agents) ?? null;
 
-function resumo(l: Linha): Contrato {
+function resumo(l: Linha, multa: number): Contrato {
   const ag = agenteDe(l);
   const pronto = !!ag?.agents?.active;
   const falta = !l.gateway_id && ["gratis", "ativa", "inadimplente"].includes(l.status) ? " O cliente ainda não cadastrou o pagamento." : "";
@@ -30,8 +30,14 @@ function resumo(l: Linha): Contrato {
   return {
     id: l.id, empresa: l.companies.nome, plano: l.app_plans.nome, mensalidade: l.mensalidade, forma: FORMAS_COBRANCA.find((f) => f.id === l.forma_pagamento)?.nome ?? "", status: l.status,
     agenteId: ag?.builder_agent_id ?? null, aviso,
-    pode: l.status === "aguardando_ativacao" && pronto ? "ativar" : ["cancelamento_pedido", "inadimplente"].includes(l.status) ? "encerrar" : null,
+    pode: l.status === "aguardando_ativacao" && pronto ? "ativar" : ["cancelamento_pedido", "inadimplente"].includes(l.status) ? "encerrar" : null, multa,
   };
+}
+
+async function multaDe(sb: Sessao["sb"], id: string): Promise<number> {
+  const { data, error } = await sb.rpc("app_exit_fee", { p_sub: id });
+  if (error) throw error;
+  return Number(data);
 }
 
 async function ler(sb: Sessao["sb"]): Promise<Linha[]> {
@@ -51,12 +57,13 @@ export async function listarContratos({ sb }: Sessao): Promise<Contrato[]> {
   }
   const comPlano = new Set(linhas.filter((l) => l.status !== "cancelada").map((l) => l.company_id));
   const vistos = new Set<string>();
-  return linhas.filter((l) => {
+  const visiveis = linhas.filter((l) => {
     if (l.status !== "cancelada") return true;
     if (comPlano.has(l.company_id) || vistos.has(l.company_id) || !agenteDe(l)?.agents?.active) return false;
     vistos.add(l.company_id);
     return true;
-  }).map(resumo);
+  });
+  return Promise.all(visiveis.map(async (l) => resumo(l, ["cancelamento_pedido", "inadimplente"].includes(l.status) ? await multaDe(sb, l.id) : 0)));
 }
 
 /** Começa o mês grátis e já deixa Pix e boleto cadastrados. No cartão, o cliente cadastra no app. */
@@ -77,17 +84,33 @@ export async function ativar({ sb }: Sessao, id: string) {
   }
 }
 
-export async function encerrar({ sb }: Sessao, id: string) {
+/** A multa é cobrada antes de encerrar: se o Asaas falhar, nada muda e dá para tentar de novo. */
+export async function encerrar({ sb }: Sessao, id: string, cobrar: boolean, valorVisto: number) {
   const l = (await ler(sb)).find((x) => x.id === id);
   if (!l) throw new HttpError(404, "Contrato não encontrado");
+  if (!["cancelamento_pedido", "inadimplente"].includes(l.status)) throw new HttpError(409, "Só dá para encerrar quem pediu para cancelar ou está em atraso.");
+  let multa = "";
+  if (cobrar) {
+    const valor = await multaDe(sb, id);
+    if (valor !== valorVisto) throw new HttpError(409, "O valor da multa mudou. Confira de novo.");
+    if (valor > 0) {
+      if (!env.contratacaoAberta()) throw new HttpError(503, "O Asaas não está configurado. Desmarque a multa para encerrar sem cobrar.");
+      try {
+        multa = ` Multa cobrada, com vencimento em ${dataBr(await cobrarMulta(l.company_id, id, valor))}.`;
+      } catch (e) {
+        console.error("multa", id, e);
+        throw new HttpError(502, "Não consegui cobrar a multa no Asaas, e o contrato continua aberto. Tente de novo.");
+      }
+    }
+  }
   const { error } = await sb.rpc("app_staff_end", { p_sub: id });
   if (error) throw new HttpError(409, error.message);
-  if (!env.contratacaoAberta()) return { aviso: "Contrato encerrado." };
+  if (!env.contratacaoAberta()) return { aviso: "Contrato encerrado. Desative o agente." };
   try {
     await conciliar(l.company_id);
-    return { aviso: "Contrato encerrado e cobrança cancelada no Asaas. Desative o agente." };
+    return { aviso: `Contrato encerrado e mensalidade cancelada no Asaas.${multa} Desative o agente.` };
   } catch (e) {
     console.error("encerrar", id, e);
-    return { aviso: "Contrato encerrado, mas a cobrança ainda não saiu do Asaas. Abra esta lista de novo em alguns minutos." };
+    return { aviso: `Contrato encerrado, mas a mensalidade ainda não saiu do Asaas.${multa} Abra esta lista de novo em alguns minutos.` };
   }
 }

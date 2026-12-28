@@ -118,6 +118,17 @@ export async function prepararPagamento(companyId: string): Promise<{ link: stri
   }
 }
 
+export const PRAZO_MULTA_DIAS = 7;
+/** Cobra a multa uma vez só: repetir o pedido encontra a cobrança já criada. */
+export async function cobrarMulta(companyId: string, sub: string, centavos: number): Promise<string> {
+  const ref = `multa:${sub}`;
+  const customer = await garantirCliente(await lerEmpresa(companyId));
+  const c = (await asaas.cobrancasPorReferencia(ref)).find((x) => !x.deleted)
+    ?? (await asaas.criarCobranca({ customer, value: centavos / 100, dueDate: hojeBrasilia(new Date(Date.now() + PRAZO_MULTA_DIAS * 86_400_000)), description: "IONEXT: multa por sair antes do fim da fidelidade", externalReference: ref }));
+  await gravar(sub, { multa_cobranca: c.id, multa: centavos });
+  return c.dueDate;
+}
+
 /** Troca a forma enquanto nada foi pago: a cobrança antiga sai do Asaas antes de a nova existir. */
 export async function trocarForma(companyId: string, forma: Forma) {
   const { assinatura: a, cobrancas } = await conciliar(companyId);
