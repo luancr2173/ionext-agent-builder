@@ -78,7 +78,7 @@ async function completarCadastro(cliente: string, companyId: string, e: Endereco
   const { email, tel } = await dono(companyId);
   const falta = {
     ...(e ? { postalCode: e.cep.replace(/\D/g, ""), address: e.rua.trim(), addressNumber: e.numero.trim(), province: e.bairro.trim() } : {}),
-    ...(!c.email && email ? { email } : {}), ...(!c.phone && tel ? { phone: tel } : {}),
+    ...(!c.email && email ? { email } : {}), ...(!c.phone && !c.mobilePhone && tel ? { phone: tel } : {}),
   };
   if (Object.keys(falta).length) await asaas.atualizarCliente(cliente, falta);
   return true;
