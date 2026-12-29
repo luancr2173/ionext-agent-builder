@@ -2,11 +2,11 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { EscolherForma } from "./contratar";
-import { AreaTexto, Botao, BotaoLink, Conteudo, Erro, Lista, Rodape, Titulo, Topo } from "./ui";
+import { AreaTexto, Botao, Campo, BotaoLink, Conteudo, Erro, Lista, Rodape, Titulo, Topo } from "./ui";
 import { api } from "../ui";
 import { reais } from "@/lib/cliente/config";
 import { fimDaFidelidade } from "@/lib/cobranca/contrato";
-import { dataBr, FORMAS_COBRANCA, type Forma, type StatusAssinatura } from "@/lib/cobranca/estado";
+import { dataBr, errosDeEndereco, FORMAS_COBRANCA, type Endereco, type Forma, type StatusAssinatura } from "@/lib/cobranca/estado";
 
 type Dados = {
   plano: string; mensalidade: number; status: StatusAssinatura; forma: Forma; gratisAte: string | null; primeira: string | null; fidelidadeAte: string | null; cadastrado: boolean; jaPagou: boolean; multa: number;
@@ -16,21 +16,27 @@ type Dados = {
 
 export function Pagamento({ dados: d, voltouDoCartao }: { dados: Dados | null; voltouDoCartao: boolean }) {
   const router = useRouter();
-  const [tela, setTela] = useState<"" | "trocar" | "cancelar">("");
+  const [tela, setTela] = useState<"" | "trocar" | "cancelar" | "endereco">("");
   const [forma, setForma] = useState<Forma | null>(d?.forma ?? null);
+  const [end, setEnd] = useState<Endereco>({ cep: "", rua: "", numero: "", bairro: "" });
+  const [errosEnd, setErrosEnd] = useState<Partial<Endereco>>({});
   const [motivo, setMotivo] = useState("");
   const [ocupado, setOcupado] = useState(false);
   const [copiado, setCopiado] = useState(false);
   const [erro, setErro] = useState("");
 
-  async function agir(json: object, depois: (r: { link?: string | null }) => void) {
+  async function agir(json: object, depois: (r: { link?: string | null; pedirEndereco?: boolean }) => void) {
     setErro(""); setOcupado(true);
     try {
       depois(await api("/api/app/pagamento", { method: "POST", json }));
     } catch (e) { setErro((e as Error).message); setOcupado(false); }
   }
   const atualizar = () => { setTela(""); setOcupado(false); router.refresh(); };
-  const preparar = () => agir({ acao: "preparar" }, (r) => { if (r.link) window.location.assign(r.link); else atualizar(); });
+  const preparar = (endereco?: Endereco) => agir({ acao: "preparar", endereco }, (r) => {
+    if (r.link) return window.location.assign(r.link);
+    if (r.pedirEndereco) { setOcupado(false); return setTela("endereco"); }
+    atualizar();
+  });
 
   if (!d) return (
     <>
@@ -49,6 +55,29 @@ export function Pagamento({ dados: d, voltouDoCartao }: { dados: Dados | null; v
       </Rodape>
     </>
   );
+  if (tela === "endereco") {
+    const campo = (k: keyof Endereco) => ({ value: end[k], erro: errosEnd[k], onChange: (e: React.ChangeEvent<HTMLInputElement>) => { setEnd({ ...end, [k]: e.target.value }); setErrosEnd({ ...errosEnd, [k]: undefined }); } });
+    return (
+      <form noValidate className="flex flex-1 flex-col pt-[60px]" onSubmit={(ev) => { ev.preventDefault(); const e = errosDeEndereco(end); setErrosEnd(e); if (!Object.keys(e).length) preparar(end); }}>
+        <Conteudo>
+          <Titulo apoio="O Asaas pede este dado para aceitar o cartão.">Endereço de cobrança</Titulo>
+          <div className="space-y-4">
+            <Campo rotulo="CEP" inputMode="numeric" autoComplete="postal-code" maxLength={9} {...campo("cep")} />
+            <Campo rotulo="Rua ou avenida" autoComplete="address-line1" maxLength={200} {...campo("rua")} />
+            <div className="flex gap-3">
+              <Campo rotulo="Número" className="w-28" autoComplete="off" maxLength={20} {...campo("numero")} />
+              <Campo rotulo="Bairro" className="flex-1" autoComplete="address-level3" maxLength={100} {...campo("bairro")} />
+            </div>
+          </div>
+          <Erro>{erro}</Erro>
+        </Conteudo>
+        <Rodape>
+          <Botao type="submit" carregando={ocupado}>Continuar para o cartão</Botao>
+          <Botao tipo="texto" disabled={ocupado} onClick={() => { setErro(""); setTela(""); }}>Voltar</Botao>
+        </Rodape>
+      </form>
+    );
+  }
   if (tela === "cancelar") {
     const naHora = d.status === "aguardando_ativacao" || d.status === "gratis";
     return (
@@ -113,7 +142,7 @@ export function Pagamento({ dados: d, voltouDoCartao }: { dados: Dados | null; v
       </Conteudo>
       {cobravel && !d.cadastrado && (
         <Rodape>
-          <Botao carregando={ocupado} onClick={esperandoCartao ? () => router.refresh() : preparar}>{esperandoCartao ? "Atualizar" : d.forma === "cartao" ? "Cadastrar cartão" : "Gerar cobrança"}</Botao>
+          <Botao carregando={ocupado} onClick={esperandoCartao ? () => router.refresh() : () => preparar()}>{esperandoCartao ? "Atualizar" : d.forma === "cartao" ? "Cadastrar cartão" : "Gerar cobrança"}</Botao>
           {d.forma === "cartao" && !esperandoCartao && <p className="text-center text-sm text-muted">Você digita o cartão na página segura do Asaas.</p>}
         </Rodape>
       )}

@@ -58,3 +58,14 @@ export function casar(linhas: Assinatura[], doAsaas: AssinaturaAsaas[]): { ligar
   }
   return { ligar, apagar };
 }
+
+/** O Asaas exige o endereço de quem paga para abrir a tela do cartão. Fica só lá: o app não guarda. */
+export type Endereco = { cep: string; rua: string; numero: string; bairro: string };
+export function errosDeEndereco(e: Endereco): Partial<Endereco> {
+  return {
+    ...(e.cep.replace(/\D/g, "").length === 8 ? {} : { cep: "O CEP tem 8 números." }),
+    ...(e.rua.trim().length >= 3 ? {} : { rua: "Digite a rua ou avenida." }),
+    ...(e.numero.trim() ? {} : { numero: "Digite o número ou S/N." }),
+    ...(e.bairro.trim().length >= 2 ? {} : { bairro: "Digite o bairro." }),
+  };
+}

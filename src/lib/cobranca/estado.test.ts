@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { condicoes } from "./contrato";
-import { casar, cobrancaAtual, hojeBrasilia, novoStatus, type Assinatura, type CobrancaAsaas } from "./estado";
+import { casar, cobrancaAtual, errosDeEndereco, hojeBrasilia, novoStatus, type Assinatura, type CobrancaAsaas } from "./estado";
 
 const linha = (p: Partial<Assinatura> = {}): Assinatura => ({
   id: "s1", company_id: "c", plan_slug: "mensal", features: [], mensalidade: 46000, fidelidade_meses: 0, forma_pagamento: "cartao", status: "gratis",
@@ -56,4 +56,9 @@ it("as condições mudam com o plano e o mês grátis", () => {
   expect(t).toContain("multa de 30%");
   expect(t).not.toContain("não paga nada");
   expect(condicoes({ nome: "Mensal", fidelidade_meses: 0, multa_pct: 0 }, "R$ 460", true).join(" ")).toContain("não tem fidelidade");
+});
+
+it("confere o endereço que o cartão exige", () => {
+  expect(errosDeEndereco({ cep: "70040-010", rua: "Setor Bancário Norte", numero: "S/N", bairro: "Asa Norte" })).toEqual({});
+  expect(Object.keys(errosDeEndereco({ cep: "7004", rua: "", numero: " ", bairro: "" }))).toEqual(["cep", "rua", "numero", "bairro"]);
 });

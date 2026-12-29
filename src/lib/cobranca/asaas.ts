@@ -28,7 +28,10 @@ async function listar<T>(caminho: string): Promise<T[]> {
 }
 
 export type NovaAssinatura = { customer: string; billingType: "PIX" | "BOLETO"; value: number; nextDueDate: string; description: string; externalReference: string };
+type ClienteAsaas = { id: string; email?: string | null; phone?: string | null; mobilePhone?: string | null; postalCode?: string | null; address?: string | null; addressNumber?: string | null; province?: string | null };
 export const asaas = {
+  cliente: (id: string) => chamar<ClienteAsaas>("GET", `/customers/${encodeURIComponent(id)}`),
+  atualizarCliente: (id: string, c: Partial<Omit<ClienteAsaas, "id">> & { notificationDisabled?: boolean }) => chamar<ClienteAsaas>("PUT", `/customers/${encodeURIComponent(id)}`, c),
   clientesPorReferencia: (ref: string) => listar<{ id: string; deleted?: boolean }>(`/customers?externalReference=${encodeURIComponent(ref)}`),
   criarCliente: (c: { name: string; cpfCnpj: string; email?: string; mobilePhone?: string; externalReference: string }) => chamar<{ id: string }>("POST", "/customers", c),
   assinaturas: (cliente: string) => listar<AssinaturaAsaas>(`/subscriptions?customer=${encodeURIComponent(cliente)}`),

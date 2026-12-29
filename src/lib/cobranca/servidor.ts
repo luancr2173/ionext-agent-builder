@@ -2,7 +2,7 @@ import "server-only";
 import { env } from "../env";
 import { HttpError, supabaseAdmin } from "../supabase/server";
 import { asaas } from "./asaas";
-import { casar, cobrancaAtual, hojeBrasilia, novoStatus, paga, type Assinatura, type CobrancaAsaas, type Forma } from "./estado";
+import { casar, cobrancaAtual, hojeBrasilia, novoStatus, paga, type Assinatura, type CobrancaAsaas, type Endereco, type Forma } from "./estado";
 import { ICONE } from "./icone";
 
 const COLUNAS = "id, company_id, plan_slug, features, mensalidade, fidelidade_meses, forma_pagamento, status, gratis_ate, primeira_cobranca, fidelidade_ate, gateway_id, gateway_checkouts, gateway_encerrado, criado_em";
@@ -63,15 +63,34 @@ export async function conciliar(companyId: string): Promise<Retrato> {
   return { assinatura: a, cobrancas };
 }
 
+const telefone = (v: unknown) => String(v ?? "").replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, "");
+async function dono(companyId: string) {
+  const db = supabaseAdmin();
+  const { data: m } = await db.from("company_members").select("user_id").eq("company_id", companyId).eq("papel", "dono").limit(1).maybeSingle();
+  const { data: u } = m ? await db.auth.admin.getUserById(m.user_id) : { data: null };
+  return { email: u?.user?.email, tel: telefone(u?.user?.user_metadata?.whatsapp) };
+}
+
+/** A tela do cartão só abre com o cadastro completo no Asaas. Devolve false se falta o endereço. */
+async function completarCadastro(cliente: string, companyId: string, e: Endereco | null): Promise<boolean> {
+  const c = await asaas.cliente(cliente);
+  if (!e && !(c.postalCode && c.address && c.addressNumber && c.province)) return false;
+  const { email, tel } = await dono(companyId);
+  const falta = {
+    ...(e ? { postalCode: e.cep.replace(/\D/g, ""), address: e.rua.trim(), addressNumber: e.numero.trim(), province: e.bairro.trim() } : {}),
+    ...(!c.email && email ? { email } : {}), ...(!c.phone && tel ? { phone: tel } : {}),
+  };
+  if (Object.keys(falta).length) await asaas.atualizarCliente(cliente, falta);
+  return true;
+}
+
 async function garantirCliente(e: Empresa): Promise<string> {
   if (e.gateway_cliente) return e.gateway_cliente;
   const db = supabaseAdmin();
   let id = (await asaas.clientesPorReferencia(e.id)).find((c) => !c.deleted)?.id;
   if (!id) {
-    const { data: m } = await db.from("company_members").select("user_id").eq("company_id", e.id).eq("papel", "dono").limit(1).maybeSingle();
-    const { data: u } = m ? await db.auth.admin.getUserById(m.user_id) : { data: null };
-    const tel = String(u?.user?.user_metadata?.whatsapp ?? "").replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, "");
-    id = (await asaas.criarCliente({ name: e.nome, cpfCnpj: e.documento, externalReference: e.id, ...(u?.user?.email ? { email: u.user.email } : {}), ...(tel.length === 11 ? { mobilePhone: tel } : {}) })).id;
+    const { email, tel } = await dono(e.id);
+    id = (await asaas.criarCliente({ name: e.nome, cpfCnpj: e.documento, externalReference: e.id, ...(email ? { email } : {}), ...(tel.length === 11 ? { mobilePhone: tel } : {}) })).id;
   }
   const { error } = await db.from("companies").update({ gateway_cliente: id }).eq("id", e.id);
   if (error) throw error;
@@ -94,7 +113,7 @@ async function reservar(id: string): Promise<boolean> {
  * Cadastra a cobrança no Asaas. Pix e boleto nascem aqui; no cartão, devolve o link da tela segura do Asaas.
  * A primeira cobrança nunca cai dentro do mês grátis.
  */
-export async function prepararPagamento(companyId: string): Promise<{ link: string | null }> {
+export async function prepararPagamento(companyId: string, endereco: Endereco | null = null): Promise<{ link: string | null; pedirEndereco?: boolean }> {
   if (!env.contratacaoAberta()) throw new HttpError(503, "O pagamento ainda não está aberto. Fale com a IONEXT.");
   const { assinatura: a } = await conciliar(companyId);
   if (!a || !["gratis", "ativa", "inadimplente"].includes(a.status)) throw new HttpError(409, "O pagamento abre quando a sua IA entrar no ar.");
@@ -110,6 +129,7 @@ export async function prepararPagamento(companyId: string): Promise<{ link: stri
       await gravar(a.id, { gateway_id: nova.id });
       return { link: null };
     }
+    if (!(await completarCadastro(customer, companyId, endereco))) return { link: null, pedirEndereco: true };
     const c = await asaas.criarCheckoutCartao({ customer, value, nextDueDate, nome: "IONEXT: agente de IA", descricao: "Mensalidade do agente de IA no WhatsApp", externalReference: a.id, voltar: `${env.appUrl()}/app/pagamento`, imagem: ICONE });
     await gravar(a.id, { gateway_checkouts: [...a.gateway_checkouts, c.id] });
     return { link: c.link || `https://asaas.com/checkoutSession/show?id=${encodeURIComponent(c.id)}` };
