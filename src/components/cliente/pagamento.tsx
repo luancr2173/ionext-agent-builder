@@ -143,7 +143,7 @@ export function Pagamento({ dados: d, voltouDoCartao }: { dados: Dados | null; v
       {cobravel && !d.cadastrado && (
         <Rodape>
           <Botao carregando={ocupado} onClick={esperandoCartao ? () => router.refresh() : () => preparar()}>{esperandoCartao ? "Atualizar" : d.forma === "cartao" ? "Cadastrar cartão" : "Gerar cobrança"}</Botao>
-          {d.forma === "cartao" && !esperandoCartao && <p className="text-center text-sm text-muted">Você digita o cartão na página segura do Asaas.</p>}
+          {d.forma === "cartao" && !esperandoCartao && <p className="text-center text-sm text-muted">Você digita o cartão na página segura do Asaas.{d.status === "gratis" && d.primeira ? ` Lá aparece “Pagamento confirmado”, mas a cobrança só acontece em ${dataBr(d.primeira)}.` : ""}</p>}
         </Rodape>
       )}
       {d.status === "aguardando_ativacao" && <Rodape><BotaoLink href="/app/contratar" tipo="secundario">Mudar de plano</BotaoLink></Rodape>}
