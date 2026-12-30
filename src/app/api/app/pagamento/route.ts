@@ -31,7 +31,7 @@ export async function POST(req: Request) {
       const { data, error } = await (await supabaseServer()).rpc("app_cancel", { p_motivo: b.motivo.trim() || null });
       if (error) throw new HttpError(409, mensagem(error));
       // cancelou no app: a cobrança sai do Asaas. Se falhar agora, sai na próxima conciliação.
-      if (data === "cancelada" && env.contratacaoAberta()) await conciliar(id).catch((e) => console.error("cancelar no Asaas", id, e));
+      if (data === "cancelada" && env.asaasKey()) await conciliar(id).catch((e) => console.error("cancelar no Asaas", id, e));
       return ok({ status: data });
     } catch (e) {
       if (e instanceof AsaasError) {

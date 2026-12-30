@@ -49,7 +49,7 @@ async function ler(sb: Sessao["sb"]): Promise<Linha[]> {
 /** Contratos do app. Abrir a lista também confere os atrasos e termina os cancelamentos que falharam no Asaas. */
 export async function listarContratos({ sb }: Sessao): Promise<Contrato[]> {
   let linhas = await ler(sb);
-  if (env.contratacaoAberta()) {
+  if (env.asaasKey()) {
     const conferir = [...new Set(linhas.filter((l) => ["gratis", "ativa", "inadimplente"].includes(l.status) || (l.status === "cancelada" && l.gateway_id && !l.gateway_encerrado)).map((l) => l.company_id))];
     const falhas = (await Promise.allSettled(conferir.map((id) => conciliar(id)))).filter((r) => r.status === "rejected");
     falhas.forEach((f) => console.error("contratos", f.reason));
@@ -94,7 +94,7 @@ export async function encerrar({ sb }: Sessao, id: string, cobrar: boolean, valo
     const valor = await multaDe(sb, id);
     if (valor !== valorVisto) throw new HttpError(409, "O valor da multa mudou. Confira de novo.");
     if (valor > 0) {
-      if (!env.contratacaoAberta()) throw new HttpError(503, "O Asaas não está configurado. Desmarque a multa para encerrar sem cobrar.");
+      if (!env.asaasKey()) throw new HttpError(503, "O Asaas não está configurado. Desmarque a multa para encerrar sem cobrar.");
       try {
         multa = ` Multa cobrada, com vencimento em ${dataBr(await cobrarMulta(l.company_id, id, valor))}.`;
       } catch (e) {
@@ -105,7 +105,7 @@ export async function encerrar({ sb }: Sessao, id: string, cobrar: boolean, valo
   }
   const { error } = await sb.rpc("app_staff_end", { p_sub: id });
   if (error) throw new HttpError(409, error.message);
-  if (!env.contratacaoAberta()) return { aviso: "Contrato encerrado. Desative o agente." };
+  if (!env.asaasKey()) return { aviso: "Contrato encerrado. Desative o agente." };
   try {
     await conciliar(l.company_id);
     return { aviso: `Contrato encerrado e mensalidade cancelada no Asaas.${multa} Desative o agente.` };

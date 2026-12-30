@@ -9,7 +9,7 @@ export const maxDuration = 60;
 
 export default async function PaginaPagamento({ searchParams }: { searchParams: Promise<{ cartao?: string }> }) {
   const conta = await exigirAgente();
-  if (!env.contratacaoAberta()) redirect("/app/resumo");
+  if (!env.asaasKey()) redirect("/app/resumo");
   // se o Asaas estiver fora do ar, o plano continua visível
   const t = await telaDePagamento(conta.empresa.id).catch((e) => (console.error("pagamento", conta.empresa.id, e), null));
   if (t && !t.assinatura) redirect("/app/resumo");

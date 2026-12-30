@@ -88,7 +88,7 @@ No Supabase Auth, a lista de URLs permitidas precisa ter `https://<domínio>/app
 
 ## Contratação e mensalidade (Asaas)
 
-A contratação só abre no app quando `ASAAS_API_KEY` e `ASAAS_WEBHOOK_TOKEN` existem. Sem elas, o resumo continua dizendo que ainda não abriu.
+A contratação só abre no app com `ASAAS_API_KEY` e `CONTRATACAO_ABERTA=sim`. Sem isso, o resumo continua dizendo que ainda não abriu. Fechar de novo só barra clientes novos: quem já contratou continua pagando.
 
 1. O cliente escolhe plano e forma em `/app/contratar`. `app_accept_contract` calcula o preço e guarda o aceite com a versão do texto (`src/lib/cobranca/contrato.ts`).
 2. A equipe constrói o agente e toca em **Colocar no ar**, na lista de agentes. `app_staff_go_live` recusa funções diferentes das contratadas e começa o mês grátis (no mensal, a cobrança).
@@ -99,7 +99,7 @@ Atraso não desliga o agente sozinho: a equipe vê "Pagamento em atraso" e decid
 
 Quem sai antes do fim da fidelidade, a pedido ou por falta de pagamento, paga multa: `app_plans.multa_pct` por cento das mensalidades que faltam vencer (`private.exit_fee`). O percentual é copiado para o contrato no aceite, e o valor é fixado no dia do pedido. Ao encerrar, a equipe escolhe entre cobrar pelo Asaas e dispensar.
 
-**Para ligar:** migration `0009` antes do deploy; as três variáveis `ASAAS_*` na Vercel; no Asaas, um webhook para `<APP_URL>/api/webhooks/asaas` com o mesmo token e os eventos de cobranças, assinaturas e checkout. Teste primeiro com a chave do sandbox.
+**Para ligar:** migration `0009` antes do deploy; `ASAAS_API_KEY` na Vercel (o endereço de teste ou produção sai da chave) e um novo deploy; em **Integrações**, toque em **Ligar aviso**, que cadastra o webhook no Asaas; por último, `CONTRATACAO_ABERTA=sim` e outro deploy. Trocou a chave? Ligue o aviso de novo.
 
 ## Pedidos e orçamentos (`order_capture`)
 

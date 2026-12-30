@@ -114,7 +114,7 @@ async function reservar(id: string): Promise<boolean> {
  * A primeira cobrança nunca cai dentro do mês grátis.
  */
 export async function prepararPagamento(companyId: string, endereco: Endereco | null = null): Promise<{ link: string | null; pedirEndereco?: boolean }> {
-  if (!env.contratacaoAberta()) throw new HttpError(503, "O pagamento ainda não está aberto. Fale com a IONEXT.");
+  if (!env.asaasKey()) throw new HttpError(503, "O pagamento ainda não está aberto. Fale com a IONEXT.");
   const { assinatura: a } = await conciliar(companyId);
   if (!a || !["gratis", "ativa", "inadimplente"].includes(a.status)) throw new HttpError(409, "O pagamento abre quando a sua IA entrar no ar.");
   if (a.gateway_id) return { link: null };

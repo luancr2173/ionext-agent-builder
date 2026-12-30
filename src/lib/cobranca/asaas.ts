@@ -28,8 +28,13 @@ async function listar<T>(caminho: string): Promise<T[]> {
 }
 
 export type NovaAssinatura = { customer: string; billingType: "PIX" | "BOLETO"; value: number; nextDueDate: string; description: string; externalReference: string };
+export type AvisoAsaas = { id: string; url: string; enabled: boolean; interrupted: boolean };
 type ClienteAsaas = { id: string; email?: string | null; phone?: string | null; mobilePhone?: string | null; postalCode?: string | null; address?: string | null; addressNumber?: string | null; province?: string | null };
 export const asaas = {
+  avisos: () => listar<AvisoAsaas>("/webhooks"),
+  /** Cria o aviso, ou conserta o que já existe. */
+  salvarAviso: (id: string | null, a: { name: string; url: string; email: string; authToken: string; events: string[] }) =>
+    chamar<AvisoAsaas>(id ? "PUT" : "POST", id ? `/webhooks/${encodeURIComponent(id)}` : "/webhooks", { ...a, enabled: true, interrupted: false, apiVersion: 3, sendType: "NON_SEQUENTIALLY" }),
   cliente: (id: string) => chamar<ClienteAsaas>("GET", `/customers/${encodeURIComponent(id)}`),
   atualizarCliente: (id: string, c: Partial<Omit<ClienteAsaas, "id">> & { notificationDisabled?: boolean }) => chamar<ClienteAsaas>("PUT", `/customers/${encodeURIComponent(id)}`, c),
   clientesPorReferencia: (ref: string) => listar<{ id: string; deleted?: boolean }>(`/customers?externalReference=${encodeURIComponent(ref)}`),

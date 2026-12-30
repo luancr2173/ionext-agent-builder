@@ -1,4 +1,5 @@
 import "server-only";
+import { createHmac } from "node:crypto";
 import { CREDENTIALS, type CredentialKey } from "./agent-config";
 
 function opt(name: string) {
@@ -33,11 +34,16 @@ export const env = {
   ignoredNumbers: () => opt("IGNORED_NUMBERS")?.split(",").map((n) => n.trim()).filter(Boolean),
   evolutionUrl: () => opt("EVOLUTION_API_URL")?.replace(/\/$/, ""),
   evolutionKey: () => opt("EVOLUTION_API_KEY"),
-  /** Asaas: com as duas, a contratação abre no app do cliente */
-  asaasUrl: () => (opt("ASAAS_API_URL") ?? "https://api-sandbox.asaas.com/v3").replace(/\/$/, ""),
+  /** Asaas: o endereço sai da própria chave ($aact_prod_ = conta real), para nunca misturar teste com produção */
+  asaasUrl: () => (opt("ASAAS_API_URL") ?? (opt("ASAAS_API_KEY")?.startsWith("$aact_prod_") ? "https://api.asaas.com/v3" : "https://api-sandbox.asaas.com/v3")).replace(/\/$/, ""),
   asaasKey: () => opt("ASAAS_API_KEY"),
-  asaasWebhookToken: () => opt("ASAAS_WEBHOOK_TOKEN"),
-  contratacaoAberta: () => !!opt("ASAAS_API_KEY") && !!opt("ASAAS_WEBHOOK_TOKEN"),
+  /** Senha do aviso, derivada da chave: ninguém precisa inventar nem copiar. Trocou a chave? Ligue o aviso de novo. */
+  asaasWebhookToken: () => {
+    const chave = opt("ASAAS_API_KEY");
+    return opt("ASAAS_WEBHOOK_TOKEN") ?? (chave && createHmac("sha256", chave).update("ionext-asaas-webhook").digest("hex"));
+  },
+  /** Clientes novos só contratam com CONTRATACAO_ABERTA=sim. Fechar não atrapalha quem já contratou. */
+  contratacaoAberta: () => !!opt("ASAAS_API_KEY") && opt("CONTRATACAO_ABERTA") === "sim",
   credentialId: (k: CredentialKey) => opt(CREDENTIALS[k].env),
 };
 

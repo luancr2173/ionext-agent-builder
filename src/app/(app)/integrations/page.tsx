@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { CheckCircle2, CircleDashed, PlugZap } from "lucide-react";
+import { AvisoAsaas } from "@/components/aviso-asaas";
 import { api, Button, Card, cx, PageHeader } from "@/components/ui";
 import { CREDENTIALS, type CredentialKey } from "@/lib/agent-config";
 
@@ -51,6 +52,7 @@ export default function IntegrationsPage() {
           <Item ok={s.n8n} label="API do n8n" env="N8N_API_URL · N8N_API_KEY (Settings → n8n API)" />
           <Item ok={s.evolutionWebhookSetup} label="Apontar o webhook da instância automaticamente" env="EVOLUTION_API_URL · EVOLUTION_API_KEY — sem elas o endereço do webhook aparece no fim da implantação para você colar na Evolution" optional />
         </Group>
+        <AvisoAsaas />
         <Group title="Credenciais no n8n (ids)" className="md:col-span-2">
           <p className="mb-3 text-xs text-muted">Use as mesmas credenciais da Julia: no n8n, abra a credencial e copie o id da URL (/home/credentials/<b>ID</b>).</p>
           <div className="grid gap-x-6 md:grid-cols-2">
