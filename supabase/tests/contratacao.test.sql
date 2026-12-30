@@ -47,15 +47,15 @@ reset role; update public.subscriptions set gateway_id='sub_1', gratis_ate=h-46,
 set local role authenticated; select pg_temp.sou('00000000-0000-0000-0000-00000000000a');
 select pg_temp.falha($$select public.app_change_payment('boleto')$$,'trocar');
 select pg_temp.ok(not public.app_free_month(),'mês grátis já usado');
--- venceram 2 das 6 mensalidades (45 dias): faltam 4 x R$ 600 x 30%
-select pg_temp.ok((select multa_pct=30 and public.app_exit_fee(id)=72000 from public.subscriptions where status='gratis'),'multa de R$ 720');
+-- venceram 2 das 6 mensalidades (45 dias): faltam 4 x R$ 600 x 20%
+select pg_temp.ok((select multa_pct=20 and public.app_exit_fee(id)=48000 from public.subscriptions where status='gratis'),'multa de R$ 480');
 select pg_temp.ok(public.app_cancel()='cancelamento_pedido','depois do mês grátis vira pedido');
 reset role; update public.app_plans set multa_pct=50; update public.subscriptions set primeira_cobranca=primeira_cobranca-60 where status='cancelamento_pedido'; set local role authenticated;
-select pg_temp.ok((select public.app_exit_fee(id)=72000 from public.subscriptions where status='cancelamento_pedido'),'multa fixada no dia do pedido');
-select pg_temp.ok((select (resumo->>'multa_pct')='30' from public.contract_acceptances order by aceito_em desc limit 1),'aceite guarda o percentual');
+select pg_temp.ok((select public.app_exit_fee(id)=48000 from public.subscriptions where status='cancelamento_pedido'),'multa fixada no dia do pedido');
+select pg_temp.ok((select (resumo->>'multa_pct')='20' from public.contract_acceptances order by aceito_em desc limit 1),'aceite guarda o percentual');
 select pg_temp.sou('00000000-0000-0000-0000-0000000000ff');
 select public.app_staff_end((select id from public.subscriptions where status='cancelamento_pedido'));
 select pg_temp.ok((select status='encerrado' from public.company_agents),'encerrou');
-select pg_temp.ok((select count(*)=1 from public.subscriptions where multa=72000),'encerrou com a mesma multa');
+select pg_temp.ok((select count(*)=1 from public.subscriptions where multa=48000),'encerrou com a mesma multa');
 rollback;
 \echo 'OK: contratação'

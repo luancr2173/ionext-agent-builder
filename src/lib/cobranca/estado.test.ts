@@ -51,9 +51,9 @@ describe("assinaturas do Asaas", () => {
 });
 
 it("as condições mudam com o plano e o mês grátis", () => {
-  const t = condicoes({ nome: "Anual", fidelidade_meses: 12, multa_pct: 30 }, "R$ 360", false).join(" ");
+  const t = condicoes({ nome: "Anual", fidelidade_meses: 12, multa_pct: 20 }, "R$ 360", false).join(" ");
   expect(t).toContain("12 meses");
-  expect(t).toContain("multa de 30%");
+  expect(t).toContain("multa de 20%");
   expect(t).not.toContain("não paga nada");
   expect(t).toContain("já foi usado");
   const comGratis = condicoes({ nome: "Semestral", fidelidade_meses: 6, multa_pct: 30 }, "R$ 400", true).join(" ");
