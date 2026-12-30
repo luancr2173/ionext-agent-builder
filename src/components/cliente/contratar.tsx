@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Botao, Conteudo, Erro, Lista, Rodape, Titulo, Topo } from "./ui";
 import { reais } from "@/lib/cliente/config";
 import { mensagem } from "@/lib/cliente/erros";
-import { condicoes, DADOS, VERSAO_CONTRATO } from "@/lib/cobranca/contrato";
+import { condicoes, DADOS, temMesGratis, VERSAO_CONTRATO } from "@/lib/cobranca/contrato";
 import { FORMAS_COBRANCA, type Forma } from "@/lib/cobranca/estado";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 
@@ -56,7 +56,7 @@ export function Contratar({ planos, funcoes, nomes, mesGratis, inicial }: { plan
     <>
       <Topo voltar="/app/resumo" />
       <Conteudo>
-        <Titulo apoio={mesGratis ? "Nada é cobrado agora. O mês grátis começa quando a IA entra no ar." : "Nada é cobrado agora. A cobrança começa quando a IA entra no ar."}>Escolha o seu plano</Titulo>
+        <Titulo apoio={temMesGratis(plano, mesGratis) ? "Nada é cobrado agora. O mês grátis começa quando a IA entra no ar." : "Nada é cobrado agora. A cobrança começa quando a IA entra no ar."}>Escolha o seu plano</Titulo>
         <fieldset>
           <legend className="sr-only">Plano</legend>
           <Lista>
@@ -64,7 +64,7 @@ export function Contratar({ planos, funcoes, nomes, mesGratis, inicial }: { plan
               <label key={p.slug} className={RADIO}>
                 <input type="radio" name="plano" checked={p === plano} onChange={() => { setSlug(p.slug); setErro(""); }} className="absolute inset-0 cursor-pointer opacity-0" />
                 <Marca ligada={p === plano} />
-                <span className="min-w-0 flex-1"><span className="block font-medium">{p.nome}</span><span className="block text-sm text-muted">{p.fidelidade_meses ? `Fidelidade de ${p.fidelidade_meses} meses` : "Sem fidelidade"}</span></span>
+                <span className="min-w-0 flex-1"><span className="block font-medium">{p.nome}</span><span className="block text-sm text-muted">{p.fidelidade_meses ? `${temMesGratis(p, mesGratis) ? "1 mês grátis + fidelidade" : "Fidelidade"} de ${p.fidelidade_meses} meses` : "Sem fidelidade"}</span></span>
                 <span className="text-right whitespace-nowrap"><span className="block text-lg font-semibold tracking-tight">{reais(total(p))}</span><span className="block text-sm text-muted">por mês</span></span>
               </label>
             ))}

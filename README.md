@@ -70,7 +70,7 @@ npx vitest run   # testes do montador e do validador de workflows
 
 ## Banco do app do cliente
 
-`0002_app_clientes.sql` guarda empresas, planos, contrato, mês grátis, ativação e ajustes da IA. O cliente só lê as próprias linhas; toda escrita passa pelas funções `app_*`, que calculam preço e datas no servidor. O mês grátis começa em `app_activate` e vale uma vez por CPF ou CNPJ.
+`0002_app_clientes.sql` guarda empresas, planos, contrato, mês grátis, ativação e ajustes da IA. O cliente só lê as próprias linhas; toda escrita passa pelas funções `app_*`, que calculam preço e datas no servidor. O mês grátis começa em `app_activate`, só nos planos com fidelidade, vem antes do prazo dela e vale uma vez por CPF ou CNPJ (migration `0010`).
 
 ```bash
 PGHOST=/tmp/pg PGPORT=54329 PGUSER=postgres scripts/test-migrations.sh   # só em Postgres local
@@ -91,8 +91,8 @@ No Supabase Auth, a lista de URLs permitidas precisa ter `https://<domínio>/app
 A contratação só abre no app quando `ASAAS_API_KEY` e `ASAAS_WEBHOOK_TOKEN` existem. Sem elas, o resumo continua dizendo que ainda não abriu.
 
 1. O cliente escolhe plano e forma em `/app/contratar`. `app_accept_contract` calcula o preço e guarda o aceite com a versão do texto (`src/lib/cobranca/contrato.ts`).
-2. A equipe constrói o agente e toca em **Colocar no ar**, na lista de agentes. `app_staff_go_live` recusa funções diferentes das contratadas e começa o mês grátis.
-3. Pix e boleto são cadastrados no Asaas nessa hora, com a primeira cobrança depois do mês grátis. No cartão, o cliente abre a tela do Asaas por `/app/pagamento`; os dados do cartão nunca passam por este servidor.
+2. A equipe constrói o agente e toca em **Colocar no ar**, na lista de agentes. `app_staff_go_live` recusa funções diferentes das contratadas e começa o mês grátis (no mensal, a cobrança).
+3. Pix e boleto são cadastrados no Asaas nessa hora, com a primeira cobrança depois do mês grátis, quando houver. No cartão, o cliente abre a tela do Asaas por `/app/pagamento`; os dados do cartão nunca passam por este servidor.
 4. O webhook (`/api/webhooks/asaas`) só diz qual cliente mudou. `conciliar` lê a situação de volta na API, então aviso repetido, fora de ordem ou perdido não estraga nada. Abrir a lista de agentes ou a tela de pagamento também concilia.
 
 Atraso não desliga o agente sozinho: a equipe vê "Pagamento em atraso" e decide. Só são apagadas no Asaas as assinaturas criadas pelo app.

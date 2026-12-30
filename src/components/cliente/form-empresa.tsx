@@ -49,7 +49,7 @@ export function FormEmpresa() {
             </div>
           </div>
         </div>
-        <p className="flex gap-3 rounded-[14px] bg-surface p-3.5 text-sm text-muted"><ShieldCheck className="size-5 shrink-0" aria-hidden />O mês grátis vale uma vez por CPF ou CNPJ.</p>
+        <p className="flex gap-3 rounded-[14px] bg-surface p-3.5 text-sm text-muted"><ShieldCheck className="size-5 shrink-0" aria-hidden />O mês grátis é dos planos com fidelidade e vale uma vez por CPF ou CNPJ.</p>
         <Erro>{erro}</Erro>
       </Conteudo>
       <Rodape><Botao type="submit" carregando={ocupado}>Continuar</Botao></Rodape>

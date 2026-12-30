@@ -22,6 +22,7 @@ select pg_temp.ok(public.app_free_month(),'primeira vez tem mês grátis');
 select public.app_save_agent('Bia','{"funcoes":["agendamento"]}','(61) 90000-0000');
 select pg_temp.falha($$select public.app_change_payment('boleto')$$,'trocar');
 select public.app_accept_contract('semestral','{}','cartao','v1',true);
+select pg_temp.ok((select (resumo->>'mes_gratis')='true' from public.contract_acceptances),'semestral avisa do mês grátis');
 select pg_temp.falha($$select public.app_change_payment('cheque')$$,'Escolha');
 select public.app_change_payment('pix_automatico');
 select pg_temp.ok((select forma_pagamento='pix_automatico' from public.subscriptions),'trocou a forma');

@@ -24,7 +24,7 @@ export default async function BoasVindas() {
       <Rodape>
         <BotaoLink href="/app/criar-conta">Criar minha IA</BotaoLink>
         <BotaoLink href="/app/entrar" tipo="texto">Já tenho conta</BotaoLink>
-        <p className="text-center text-sm text-muted">O primeiro mês é grátis.</p>
+        <p className="text-center text-sm text-muted">Primeiro mês grátis nos planos semestral e anual.</p>
       </Rodape>
     </>
   );

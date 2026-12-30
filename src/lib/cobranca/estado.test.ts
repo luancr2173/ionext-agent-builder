@@ -55,7 +55,15 @@ it("as condições mudam com o plano e o mês grátis", () => {
   expect(t).toContain("12 meses");
   expect(t).toContain("multa de 30%");
   expect(t).not.toContain("não paga nada");
-  expect(condicoes({ nome: "Mensal", fidelidade_meses: 0, multa_pct: 0 }, "R$ 460", true).join(" ")).toContain("não tem fidelidade");
+  expect(t).toContain("já foi usado");
+  const comGratis = condicoes({ nome: "Semestral", fidelidade_meses: 6, multa_pct: 30 }, "R$ 400", true).join(" ");
+  expect(comGratis).toContain("O primeiro mês é grátis");
+  expect(comGratis).toContain("não entra nessa conta");
+  // o mensal não tem mês grátis, mesmo para quem nunca usou
+  const mensal = condicoes({ nome: "Mensal", fidelidade_meses: 0, multa_pct: 0 }, "R$ 460", true).join(" ");
+  expect(mensal).toContain("não tem fidelidade");
+  expect(mensal).toContain("só nos planos com fidelidade");
+  expect(mensal).not.toContain("O primeiro mês é grátis");
 });
 
 it("confere o endereço que o cartão exige", () => {

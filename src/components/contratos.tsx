@@ -15,7 +15,7 @@ const ESTADO: Record<Contrato["status"], { texto: string; cls: string }> = {
   cancelada: { texto: "Cancelado", cls: "text-muted bg-surface-2 border-line" },
 };
 const ACOES = {
-  ativar: { botao: "Colocar no ar", titulo: "Colocar no ar?", texto: "Confirme que o WhatsApp do cliente está conectado e que a IA respondeu. O mês grátis começa agora." },
+  ativar: { botao: "Colocar no ar", titulo: "Colocar no ar?", texto: "Confirme que o WhatsApp do cliente está conectado e que a IA respondeu. Nos planos com fidelidade, o mês grátis começa agora; no mensal, a cobrança." },
   encerrar: { botao: "Encerrar contrato", titulo: "Encerrar o contrato?", texto: "A mensalidade é cancelada no Asaas, com as cobranças pendentes e vencidas. Isso não pode ser desfeito." },
 };
 

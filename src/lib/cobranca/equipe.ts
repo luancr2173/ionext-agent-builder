@@ -66,7 +66,7 @@ export async function listarContratos({ sb }: Sessao): Promise<Contrato[]> {
   return Promise.all(visiveis.map(async (l) => resumo(l, ["cancelamento_pedido", "inadimplente"].includes(l.status) ? await multaDe(sb, l.id) : 0)));
 }
 
-/** Começa o mês grátis e já deixa Pix e boleto cadastrados. No cartão, o cliente cadastra no app. */
+/** Coloca no ar (com o mês grátis, se o plano tiver) e já deixa Pix e boleto cadastrados. No cartão, o cliente cadastra no app. */
 export async function ativar({ sb }: Sessao, id: string) {
   const l = (await ler(sb)).find((x) => x.id === id);
   const ag = l && agenteDe(l);
@@ -80,7 +80,7 @@ export async function ativar({ sb }: Sessao, id: string) {
     return { aviso: "A cobrança já está programada no Asaas." };
   } catch (e) {
     console.error("ativar", id, e);
-    return { aviso: "O mês grátis começou, mas a cobrança não foi criada no Asaas. Ela nasce quando o cliente abrir a tela de pagamento." };
+    return { aviso: "O cliente está no ar, mas a cobrança não foi criada no Asaas. Ela nasce quando o cliente abrir a tela de pagamento." };
   }
 }
 
